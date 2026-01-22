@@ -1,0 +1,69 @@
+# Ignore cache directories
+arms_cache/
+
+# Ignore uploaded files and results
+backend/uploads/
+backend/results/
+
+# Ignore frontend dependencies
+frontend/node_modules/
+
+# Ignore database files
+*.db
+backend/*.db
+
+# Ignore environment-specific files
+.env
+.env.local
+.env.production
+
+# Ignore logs
+*.log
+backend/*.log
+
+# Ignore OS-specific files
+.DS_Store
+Thumbs.db
+
+# Ignore Python cache directories
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Ignore VSCode files
+.vscode/
+
+# Ignore Python virtual environments
+venv/
+env/
+ENV/
+.venv/
+
+# Ignore IDE files
+.idea/
+.vs/
+*.swp
+*.swo
+
+# Ignore additional cache and temporary files
+.cache/
+.node_cache/
+.yarn_cache/
+tmp/
+temp/
+
+# Ignore system files
+.DS_Store
+Thumbs.db
+
+# Ignore build artifacts
+/dist/
+/build/
+/target/
+/public/
+
+# Ignore logs
+*.log
+logs/
+backend/*.log
+frontend/*.log
