@@ -30,12 +30,15 @@ Follow these steps to set up the project:
 Run the setup script to create the conda environment and install all dependencies:
 
 ```bash
+# change to backend as current work directory
+cd backend
 ./setup_conda_env.sh
 ```
 
 Alternatively, you can manually create the environment:
 
 ```bash
+# change to backend as current work directory
 # Create the conda environment
 conda env create -f environment.yml
 
@@ -43,7 +46,7 @@ conda env create -f environment.yml
 conda activate face-swap-env
 
 # Install additional packages if needed
-pip install -r backend/requirements.txt
+pip install -r requirements.txt
 ```
 
 ### 2. Running the Backend Server
@@ -93,7 +96,7 @@ To run just the frontend and backend (without separate database/storage services
 To run the complete project with Docker (from project root):
 
 ```bash
-docker-compose up --build
+docker compose up --build
 ```
 
 This will start all services:

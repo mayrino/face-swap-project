@@ -6,6 +6,12 @@
 
 # Activate the conda environment
 echo "Activating conda environment: face-swap-env"
+
+# Initialize conda for bash shell if needed
+# 这个语句就像是在告诉你的Shell："嘿，我要用Conda了，请帮我设置好所有Conda需要的东西。"
+eval "$(conda shell.bash hook)" 2>/dev/null || true
+
+
 conda activate face-swap-env
 
 

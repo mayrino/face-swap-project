@@ -14,7 +14,7 @@ if [ $? -eq 0 ]; then
     echo "Redis: localhost:6379"
     echo "MinIO: localhost:9000 (console: localhost:9001)"
     echo ""
-    echo "To stop the services, run: docker compose down"
+    echo "To stop the services, please run: docker compose down"
 else
     echo "Failed to start development dependencies"
     exit 1

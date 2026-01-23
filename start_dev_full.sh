@@ -31,15 +31,34 @@ fi
 
 echo "Development dependencies started successfully!"
 
+# Check if conda command is available
+if ! command -v conda &> /dev/null; then
+    echo "Error: conda command not found. Please install Anaconda or Miniconda first."
+    echo "Visit https://docs.conda.io/projects/conda/en/latest/user-guide/install/index.html for installation instructions."
+    docker-compose down
+    exit 1
+fi
+
+# Check if face-swap-env environment exists
+if ! conda env list | grep -q "^face-swap-env "; then
+    echo "Error: conda environment 'face-swap-env' not found."
+    echo "Please run 'setup_conda_env.sh' in the backend directory, before running this script to create the environment."
+    docker-compose down
+    exit 1
+fi
+
 # Activate conda environment and start the backend
 echo "Activating conda environment: face-swap-env"
-source $(conda info --base)/etc/profile.d/conda.sh
+
+# Initialize conda for the shell session
+eval "$(conda shell.bash hook)"
+
 conda activate face-swap-env
 
 if [ $? -ne 0 ]; then
-    echo "Error: Could not activate conda environment. Please make sure you have run setup_conda_env.sh first."
+    echo "Error: Could not activate 'face-swap-env' conda environment. Please make sure you have run setup_conda_env.sh in the backend directory before running this script."
     # Stop the docker-compose services
-    docker compose down
+    docker-compose down
     exit 1
 fi
 
@@ -61,14 +80,18 @@ if kill -0 $BACKEND_PID 2>/dev/null; then
 else
     echo "Failed to start backend server"
     
-    docker  compose down
+    docker-compose down
     exit 1
 fi
 
 # Start Celery worker in the background
 echo "Starting Celery worker..."
 
-source $(conda info --base)/etc/profile.d/conda.sh
+# Ensure conda environment is activated
+# Initialize conda for the shell session
+# 这个语句就像是在告诉你的Shell："嘿，我要用Conda了，请帮我设置好所有Conda需要的东西。"
+eval "$(conda shell.bash hook)"
+
 conda activate face-swap-env
 cd backend
 celery -A celery_app.celery_app worker --loglevel=info --concurrency=1 &
@@ -84,16 +107,16 @@ else
     echo "Failed to start Celery worker"
     kill $BACKEND_PID 2>/dev/null
    
-    docker compose down
+    docker-compose down
     exit 1
 fi
 
 # Start frontend development server in the background
 echo "Starting frontend development server..."
 
-cd frontend
-npm install  # Install frontend dependencies if not already installed
-npm run dev &
+cd ../frontend
+yarn install  # Install frontend dependencies if not already installed
+yarn dev &
 FRONTEND_PID=$!
 
 # Check if frontend started successfully
@@ -105,7 +128,7 @@ else
     kill $BACKEND_PID 2>/dev/null
     kill $CELERY_WORKER_PID 2>/dev/null
  
-    docker compose down
+    docker-compose down
     exit 1
 fi
 
@@ -127,7 +150,8 @@ cleanup() {
     echo ""
     echo "Stopping all services..."
     kill $BACKEND_PID $CELERY_WORKER_PID $FRONTEND_PID 2>/dev/null
-    backend
+    
+    cd ..
     docker-compose down
     echo "All services stopped."
     exit 0
