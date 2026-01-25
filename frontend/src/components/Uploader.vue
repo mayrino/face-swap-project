@@ -57,6 +57,15 @@ export default {
     }
   },
   methods: {
+    // Public method to clear the selected file from parent component
+    clearSelection() {
+      if (this.previewUrl) {
+        URL.revokeObjectURL(this.previewUrl);
+        this.previewUrl = null;
+      }
+      this.selectedFile = null;
+    },
+    
     handleFileSelect(event) {
       logger.info('File selected via input:', event.target.files[0]?.name);
       const file = event.target.files[0]

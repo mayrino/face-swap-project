@@ -73,11 +73,11 @@ class StorageManager:
             with open(full_path, 'wb') as f:
                 f.write(file_data)
             
-            # Return the correct URL based on the folder
+            # Return the relative path for database storage (without domain)
             if folder == 'results':
-                return f"{settings.BASE_URL}/results/{filename}"
+                return f"results/{filename}"
             else:
-                return f"{settings.BASE_URL}/uploads/{filename}"
+                return f"uploads/{filename}"
     
     def download_file(self, file_path: str) -> Optional[bytes]:
         """下载文件内容"""
@@ -152,6 +152,11 @@ class StorageManager:
             '.mkv': 'video/x-matroska'
         }
         return content_types.get(ext, 'application/octet-stream')
+    
+    def get_full_url(self, relative_path: str) -> str:
+        """Convert relative path to full URL based on current environment settings"""
+        from ..core.config import settings
+        return f"{settings.BASE_URL}/{relative_path}"
 
 
 # 创建全局存储实例

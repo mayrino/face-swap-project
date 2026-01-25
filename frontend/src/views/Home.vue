@@ -10,20 +10,49 @@
     <p>上传源图片和目标图片/视频，体验AI换脸功能</p>
     
     <div class="swap-container">
-      <div class="upload-section">
-        <h3>源图片</h3>
-        <Uploader 
-          accept="image/*" 
-          @file-selected="onSourceFileSelected" 
-        />
-      </div>
-      
-      <div class="upload-section">
-        <h3>目标图片/视频</h3>
-        <Uploader 
-          accept="image/*,video/*" 
-          @file-selected="onTargetFileSelected" 
-        />
+      <div class="three-column-grid">
+        <!-- Source File Column -->
+        <div class="file-column">
+          <h3>源图片</h3>
+          <Uploader 
+            ref="sourceUploader"
+            accept="image/*" 
+            @file-selected="onSourceFileSelected" 
+          />
+        </div>
+        
+        <!-- Target File Column -->
+        <div class="file-column">
+          <h3>目标图片/视频</h3>
+          <Uploader 
+            ref="targetUploader"
+            accept="image/*,video/*" 
+            @file-selected="onTargetFileSelected" 
+          />
+        </div>
+        
+        <!-- Result File Column -->
+        <div class="file-column">
+          <h3>换脸结果</h3>
+          <div class="result-container" v-if="resultUrl">
+            <div class="result-placeholder" >
+            <p>处理结果如下</p>
+          </div>
+            <div v-if="isResultVideo" class="result-video">
+              <VideoPlayer :video-src="resultUrl" :show-controls="true" />
+            </div>
+            <div v-else class="result-image">
+              <img :src="resultUrl" alt="Face Swap Result" />
+            </div>
+            <div class="button-group">
+              <button @click="previewResult" class="preview-btn">预览结果</button>
+              <button @click="downloadResult" class="download-btn">下载结果</button>
+            </div>
+          </div>
+          <div class="empty-result-placeholder" v-else>
+            <p>等待处理结果...</p>
+          </div>
+        </div>
       </div>
     </div>
     
@@ -32,11 +61,17 @@
         {{ isSubmitting ? '处理中...' : '开始换脸' }}
       </button>
       
-      <ProgressBar 
-        v-if="taskProgress > 0" 
-        :progress="taskProgress" 
-        :status-message="taskStatusMessage" 
-      />
+      <!-- Modal for progress display -->
+      <div v-if="isSubmitting" class="modal-overlay" @click="closeModal">
+        <div class="modal-content" @click.stop>
+          <h3>换脸处理中</h3>
+          <ProgressBar 
+            :progress="taskProgress" 
+            :status-message="taskStatusMessage" 
+          />
+          <button @click="cancelTask" class="cancel-btn">取消任务</button>
+        </div>
+      </div>
       
       <!-- Notification Area - Positioned in the results area -->
       <div class="notification-area" v-if="notifications.length > 0">
@@ -49,17 +84,6 @@
           <span class="notification-message">{{ notification.message }}</span>
           <span class="notification-close">&times;</span>
         </div>
-      </div>
-      
-      <div v-if="resultUrl" class="result-section">
-        <h3>换脸结果</h3>
-        <div v-if="isResultVideo" class="result-video">
-          <VideoPlayer :video-src="resultUrl" :show-controls="true" />
-        </div>
-        <div v-else class="result-image">
-          <img :src="resultUrl" alt="Face Swap Result" />
-        </div>
-        <button @click="downloadResult" class="download-btn">下载结果</button>
       </div>
     </div>
   </div>
@@ -89,7 +113,10 @@ export default {
       taskStatusMessage: '',
       resultUrl: null,
       pollInterval: null,
-      notifications: []  // Array to store notifications
+      simulatedProgressInterval: null, // For smooth visual progress
+      lastBackendProgress: 0, // Track actual backend progress
+      notifications: [],  // Array to store notifications
+      showModal: false
     }
   },
   created() {
@@ -149,6 +176,35 @@ export default {
       this.taskProgress = 0;
       this.taskStatusMessage = '';
       this.clearNotifications();
+    },
+    
+    // Method to clear selected files
+    clearSelectedFiles() {
+      this.sourceFile = null;
+      this.targetFile = null;
+      
+      // Also clear the file previews in the Uploader components
+      // We need to access the child components to clear their state
+      if (this.$refs.sourceUploader && this.$refs.sourceUploader.clearSelection) {
+        this.$refs.sourceUploader.clearSelection();
+      }
+      if (this.$refs.targetUploader && this.$refs.targetUploader.clearSelection) {
+        this.$refs.targetUploader.clearSelection();
+      }
+    },
+    
+    // Method to cancel the current task
+    cancelTask() {
+      this.addNotification('任务已取消', 'warning');
+      this.resetTaskState();
+    },
+    
+    // Method to close the modal
+    closeModal() {
+      // Only close if not currently submitting a task
+      if (!this.isSubmitting) {
+        this.showModal = false;
+      }
     },
     async submitSwapTask() {
       logger.info('Submitting swap task', { hasSource: !!this.sourceFile, hasTarget: !!this.targetFile });
@@ -217,6 +273,9 @@ export default {
     async startPollingTaskStatus() {
       logger.info('Starting to poll task status:', this.taskId);
       
+      // Start simulated progress for smooth visual feedback
+      this.startSimulatedProgress();
+      
       this.pollInterval = setInterval(async () => {
         try {
           const taskStatus = await getTaskStatus(this.taskId);
@@ -228,38 +287,95 @@ export default {
           // Map task status to progress
           switch(taskStatus.status) {
             case 'pending':
-              this.taskProgress = 10;
+              this.lastBackendProgress = 10;
               break;
             case 'processing':
-              this.taskProgress = 50;
+              // Estimate progress based on time if no specific progress is provided
+              if (taskStatus.progress !== undefined) {
+                this.lastBackendProgress = taskStatus.progress;
+              } else {
+                // If backend doesn't provide specific progress, gradually increase from last known progress
+                this.lastBackendProgress = Math.min(this.lastBackendProgress + 5, 90);
+              }
               break;
             case 'completed':
-              this.taskProgress = 100;
+              this.lastBackendProgress = 100;
+              this.taskProgress = 100; // Set final progress immediately
               if (taskStatus.result_url) {
                 this.resultUrl = taskStatus.result_url;
               }
               logger.info('Task completed, showing result');
+              this.stopSimulatedProgress(); // Stop simulated progress
               clearInterval(this.pollInterval);
+              
+              // Don't clear the selected files - keep them visible for comparison
+              
               this.resetTaskState();
               break;
             case 'failed':
+              this.lastBackendProgress = 0;
               this.taskProgress = 0;
               this.taskStatusMessage = `失败: ${taskStatus.error_message || '未知错误'}`;
               logger.error('Task failed:', taskStatus.error_message);
+              this.stopSimulatedProgress(); // Stop simulated progress
               clearInterval(this.pollInterval);
               this.resetTaskState();
               this.addNotification(`任务失败: ${taskStatus.error_message || '未知错误'}`, 'error');
               break;
             default:
-              this.taskProgress = 30;
+              this.lastBackendProgress = 30;
           }
         } catch (error) {
           logger.error('Error polling task status:', error);
+          this.stopSimulatedProgress(); // Stop simulated progress
           clearInterval(this.pollInterval);
           this.resetTaskState();
           this.addNotification('获取任务状态失败', 'error');
         }
-      }, 2000); // Poll every 2 seconds
+      }, 5000); // Poll every 5 seconds to reduce network load
+    },
+    
+    // Start simulated progress for smooth visual feedback
+    startSimulatedProgress() {
+      if (this.simulatedProgressInterval) {
+        clearInterval(this.simulatedProgressInterval);
+      }
+      
+      // Gradually increase progress from current to lastBackendProgress
+      this.simulatedProgressInterval = setInterval(() => {
+        if (this.taskProgress < this.lastBackendProgress) {
+          // Increase visual progress gradually
+          const increment = Math.max(1, (this.lastBackendProgress - this.taskProgress) / 10);
+          this.taskProgress = Math.min(this.taskProgress + increment, this.lastBackendProgress);
+        }
+      }, 100); // Update visual progress every 100ms for smooth animation
+    },
+    
+    // Stop simulated progress
+    stopSimulatedProgress() {
+      if (this.simulatedProgressInterval) {
+        clearInterval(this.simulatedProgressInterval);
+        this.simulatedProgressInterval = null;
+      }
+    },
+    
+    previewResult() {
+      logger.info('Preview result button clicked');
+      if (!this.resultUrl) {
+        logger.warn('No result URL available for preview');
+        this.addNotification('暂无结果可预览', 'error');
+        return;
+      }
+      
+      try {
+        // Open the result in a new tab for preview
+        window.open(this.resultUrl, '_blank', 'noopener,noreferrer');
+        logger.info('Preview opened successfully');
+        this.addNotification('预览已打开', 'success');
+      } catch (error) {
+        logger.error('Error opening preview:', error);
+        this.addNotification('预览失败，请重试', 'error');
+      }
     },
     
     simulateTaskProgress() {
@@ -273,16 +389,87 @@ export default {
         clearInterval(this.pollInterval)
         this.pollInterval = null
       }
+      this.stopSimulatedProgress(); // Also stop simulated progress
     },
-    downloadResult() {
+    async downloadResult() {
       logger.info('Download result button clicked');
-      // In a real implementation, this would trigger a file download
-      alert('在实际实现中，这会下载结果文件')
+      if (!this.resultUrl) {
+        logger.warn('No result URL available for download');
+        this.addNotification('暂无结果可下载', 'error');
+        return;
+      }
+      
+      try {
+        // Fetch the file content as a blob
+        const response = await fetch(this.resultUrl);
+        
+        if (!response.ok) {
+          throw new Error(`下载失败: ${response.status} ${response.statusText}`);
+        }
+        
+        const blob = await response.blob();
+        
+        // Create a temporary link element
+        const link = document.createElement('a');
+        
+        // Create a URL for the blob
+        const url = URL.createObjectURL(blob);
+        
+        // Set the href to the blob URL
+        link.href = url;
+        
+        // Get filename from the original URL or create a default name
+        const urlParts = this.resultUrl.split('/');
+        const fileName = urlParts[urlParts.length - 1] || 'face-swap-result';
+        
+        // Set the download attribute with the filename
+        link.setAttribute('download', fileName);
+        
+        // Make the link invisible
+        link.style.display = 'none';
+        
+        // Append the link to the body
+        document.body.appendChild(link);
+        
+        // Programmatically click the link
+        link.click();
+        
+        // Remove the link from the document
+        document.body.removeChild(link);
+        
+        // Clean up the blob URL to free memory
+        URL.revokeObjectURL(url);
+        
+        logger.info('Download initiated successfully');
+        this.addNotification('下载已开始', 'success');
+      } catch (error) {
+        logger.error('Error initiating download:', error);
+        
+        // Fallback: try the traditional download approach
+        try {
+          const link = document.createElement('a');
+          link.href = this.resultUrl;
+          const urlParts = this.resultUrl.split('/');
+          const fileName = urlParts[urlParts.length - 1] || 'face-swap-result';
+          link.setAttribute('download', fileName);
+          link.style.display = 'none';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          
+          this.addNotification('下载已开始', 'success');
+        } catch {
+          this.addNotification('下载失败，请重试', 'error');
+        }
+      }
     }
   },
   beforeUnmount() {
     if (this.pollInterval) {
       clearInterval(this.pollInterval)
+    }
+    if (this.simulatedProgressInterval) {
+      clearInterval(this.simulatedProgressInterval)
     }
   }
 }
@@ -296,18 +483,62 @@ export default {
 }
 
 .swap-container {
-  display: flex;
-  gap: 20px;
   margin: 30px 0;
-  flex-wrap: wrap;
 }
 
-.upload-section {
-  flex: 1;
-  min-width: 300px;
+.three-column-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+  width: 100%;
+}
+
+.file-column {
   padding: 20px;
   border: 1px solid #eee;
   border-radius: 8px;
+  background-color: #fafafa;
+  min-width: 250px;
+}
+
+.file-column h3 {
+  margin-top: 0;
+  margin-bottom: 15px;
+  color: #333;
+  text-align: center;
+  font-size: 1.1em;
+}
+
+.result-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 15px;
+}
+
+.empty-result-placeholder {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 200px;
+  background-color: #f8f9fa;
+  border-radius: 8px;
+  border: 1px dashed #ccc;
+  color: #666;
+  font-style: italic;
+}
+
+.result-placeholder {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 200px;
+  background-color: #f8f9fa;
+  border-radius: 8px;
+  border: 1px dashed #ccc;
+  color: #666;
+  font-style: italic;
 }
 
 .action-section {
@@ -399,20 +630,34 @@ export default {
   }
 }
 
-.result-section {
-  margin-top: 30px;
-}
-
 .result-image img {
   max-width: 100%;
-  max-height: 500px;
+  max-height: 300px;
   object-fit: contain;
   border: 1px solid #eee;
   border-radius: 8px;
 }
 
+.button-group {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.preview-btn {
+  padding: 10px 20px;
+  background-color: #17a2b8;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.preview-btn:hover {
+  background-color: #138496;
+}
+
 .download-btn {
-  margin-top: 15px;
   padding: 10px 20px;
   background-color: #28a745;
   color: white;

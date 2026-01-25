@@ -52,26 +52,58 @@ export default {
 .progress-fill {
   height: 100%;
   background: linear-gradient(90deg, #007bff, #0056b3);
-  transition: width 0.3s ease;
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
+  overflow: hidden;
+}
+
+.progress-fill::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -50%;
+  width: 50%;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.1));
+  animation: shine 1.2s infinite linear;
+  z-index: 1;
+}
+
+.progress-text {
+  position: relative;
+  z-index: 2;
+  color: white;
+  font-size: 12px;
+  font-weight: bold;
+  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
 }
 
 .progress-fill.processing {
   background: linear-gradient(90deg, #007bff, #0056b3);
 }
 
+.progress-fill.processing::before {
+  animation: shine 1.2s infinite linear;
+}
+
 .progress-fill.completed {
   background: linear-gradient(90deg, #28a745, #218838);
 }
 
-.progress-text {
-  color: white;
-  font-size: 12px;
-  font-weight: bold;
-  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+.progress-fill.completed::before {
+  animation: none;
+}
+
+@keyframes shine {
+  0% {
+    left: -50%;
+  }
+  100% {
+    left: 100%;
+  }
 }
 
 .progress-status {

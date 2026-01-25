@@ -20,11 +20,24 @@ router = APIRouter()
 
 def get_task_response_from_db(task_db: TaskDB) -> TaskResponse:
     """Convert database task to response model"""
+    # Convert relative paths to full URLs for the frontend
+    source_url = task_db.source_url
+    target_url = task_db.target_url
+    result_url = task_db.result_url
+    
+    # If the URLs are relative paths (don't start with http), convert them to full URLs
+    if source_url and not source_url.startswith('http'):
+        source_url = storage_manager.get_full_url(source_url)
+    if target_url and not target_url.startswith('http'):
+        target_url = storage_manager.get_full_url(target_url)
+    if result_url and not result_url.startswith('http'):
+        result_url = storage_manager.get_full_url(result_url)
+    
     return TaskResponse(
         id=task_db.external_id,
-        source_url=task_db.source_url,
-        target_url=task_db.target_url,
-        result_url=task_db.result_url,
+        source_url=source_url,
+        target_url=target_url,
+        result_url=result_url,
         status=task_db.status,
         created_at=task_db.created_at,
         updated_at=task_db.updated_at,
