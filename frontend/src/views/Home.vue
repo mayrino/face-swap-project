@@ -38,6 +38,19 @@
         :status-message="taskStatusMessage" 
       />
       
+      <!-- Notification Area - Positioned in the results area -->
+      <div class="notification-area" v-if="notifications.length > 0">
+        <div 
+          v-for="(notification, index) in notifications" 
+          :key="index" 
+          :class="['notification', notification.type]"
+          @click="removeNotification(index)"
+        >
+          <span class="notification-message">{{ notification.message }}</span>
+          <span class="notification-close">&times;</span>
+        </div>
+      </div>
+      
       <div v-if="resultUrl" class="result-section">
         <h3>换脸结果</h3>
         <div v-if="isResultVideo" class="result-video">
@@ -75,7 +88,8 @@ export default {
       taskProgress: 0,
       taskStatusMessage: '',
       resultUrl: null,
-      pollInterval: null
+      pollInterval: null,
+      notifications: []  // Array to store notifications
     }
   },
   created() {
@@ -95,12 +109,56 @@ export default {
       logger.info('Target file selected:', file.name);
       this.targetFile = file
     },
+    
+    // Method to add a notification
+    addNotification(message, type = 'error') {
+      const notification = {
+        message,
+        type, // 'error', 'warning', 'success', etc.
+        timestamp: Date.now()
+      };
+      this.notifications.push(notification);
+      
+      // Auto-remove notification after 5 seconds
+      setTimeout(() => {
+        this.removeNotificationByMessage(message);
+      }, 5000);
+    },
+    
+    // Method to remove a notification by index
+    removeNotification(index) {
+      this.notifications.splice(index, 1);
+    },
+    
+    // Method to remove a notification by message
+    removeNotificationByMessage(message) {
+      const index = this.notifications.findIndex(n => n.message === message);
+      if (index !== -1) {
+        this.notifications.splice(index, 1);
+      }
+    },
+    
+    // Method to clear all notifications
+    clearNotifications() {
+      this.notifications = [];
+    },
+    
+    // Method to clear previous results and notifications
+    clearPreviousResults() {
+      this.resultUrl = null;
+      this.taskProgress = 0;
+      this.taskStatusMessage = '';
+      this.clearNotifications();
+    },
     async submitSwapTask() {
       logger.info('Submitting swap task', { hasSource: !!this.sourceFile, hasTarget: !!this.targetFile });
       
+      // Clear previous results and notifications when starting a new task
+      this.clearPreviousResults();
+      
       if (!this.sourceFile || !this.targetFile) {
         logger.warn('Missing source or target file');
-        alert('请选择源图片和目标图片/视频')
+        this.addNotification('请选择源图片和目标图片/视频', 'error');
         return
       }
       
@@ -112,26 +170,48 @@ export default {
         // Upload source file
         this.taskStatusMessage = '上传源文件中...'
         logger.info('Uploading source file:', this.sourceFile.name);
-        const sourceResponse = await uploadFile(this.sourceFile);
-        const sourceUrl = sourceResponse.url;
+        let sourceUrl, targetUrl;
+        
+        try {
+          const sourceResponse = await uploadFile(this.sourceFile);
+          sourceUrl = sourceResponse.url;
+        } catch (sourceError) {
+          logger.error('Failed to upload source file:', sourceError);
+          this.addNotification(`源文件上传失败: ${sourceError.message}`, 'error');
+          this.resetTaskState();
+          return;
+        }
         
         // Upload target file
         this.taskStatusMessage = '上传目标文件中...'
         logger.info('Uploading target file:', this.targetFile.name);
-        const targetResponse = await uploadFile(this.targetFile);
-        const targetUrl = targetResponse.url;
+        try {
+          const targetResponse = await uploadFile(this.targetFile);
+          targetUrl = targetResponse.url;
+        } catch (targetError) {
+          logger.error('Failed to upload target file:', targetError);
+          this.addNotification(`目标文件上传失败: ${targetError.message}`, 'error');
+          this.resetTaskState();
+          return;
+        }
         
         // Submit the face swap task to the backend
         this.taskStatusMessage = '提交任务中...'
-        const taskResponse = await submitTask(sourceUrl, targetUrl);
-        this.taskId = taskResponse.id;
-        
-        // Start polling for task status
-        this.startPollingTaskStatus();
+        try {
+          const taskResponse = await submitTask(sourceUrl, targetUrl);
+          this.taskId = taskResponse.id;
+          
+          // Start polling for task status
+          this.startPollingTaskStatus();
+        } catch (taskError) {
+          logger.error('Failed to submit task:', taskError);
+          this.addNotification(`任务提交失败: ${taskError.message}`, 'error');
+          this.resetTaskState();
+        }
       } catch (error) {
         logger.error('Failed to submit task:', error);
-        alert('提交任务失败，请重试')
-        this.resetTaskState()
+        this.addNotification('提交任务失败，请重试', 'error');
+        this.resetTaskState();
       }
     },
     async startPollingTaskStatus() {
@@ -168,7 +248,7 @@ export default {
               logger.error('Task failed:', taskStatus.error_message);
               clearInterval(this.pollInterval);
               this.resetTaskState();
-              alert(`任务失败: ${taskStatus.error_message || '未知错误'}`);
+              this.addNotification(`任务失败: ${taskStatus.error_message || '未知错误'}`, 'error');
               break;
             default:
               this.taskProgress = 30;
@@ -177,7 +257,7 @@ export default {
           logger.error('Error polling task status:', error);
           clearInterval(this.pollInterval);
           this.resetTaskState();
-          alert('获取任务状态失败');
+          this.addNotification('获取任务状态失败', 'error');
         }
       }, 2000); // Poll every 2 seconds
     },
@@ -253,6 +333,70 @@ export default {
 .swap-btn:disabled {
   background-color: #cccccc;
   cursor: not-allowed;
+}
+
+.notification-area {
+  margin: 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+}
+
+.notification {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  border-radius: 4px;
+  width: 100%;
+  max-width: 600px;
+  box-sizing: border-box;
+  font-size: 14px;
+  cursor: pointer;
+  animation: slideIn 0.3s ease;
+  transition: opacity 0.3s ease;
+}
+
+.notification.error {
+  background-color: #f8d7da;
+  color: #721c24;
+  border: 1px solid #f5c6cb;
+}
+
+.notification.warning {
+  background-color: #fff3cd;
+  color: #856404;
+  border: 1px solid #ffeaa7;
+}
+
+.notification.success {
+  background-color: #d4edda;
+  color: #155724;
+  border: 1px solid #c3e6c3;
+}
+
+.notification-message {
+  flex-grow: 1;
+  margin-right: 8px;
+}
+
+.notification-close {
+  font-weight: bold;
+  font-size: 18px;
+  line-height: 1;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
 }
 
 .result-section {

@@ -1,8 +1,13 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from typing import Dict
 import uuid
+import cv2
+import numpy as np
+import tempfile
+import os
 from ..core.config import settings
 from ..utils.storage import storage_manager
+from ..utils.face_utils import detect_faces_cv2, detect_faces_dlib
 
 router = APIRouter()
 
@@ -19,6 +24,56 @@ async def upload_file(file: UploadFile = File(...)):
     
     # Read file content
     content = await file.read()
+    
+    # Check if the file contains faces if it's an image
+    if file.content_type.startswith('image/'):
+        # Decode the image
+        nparr = np.frombuffer(content, np.uint8)
+        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        
+        if img is not None:
+            # Detect faces using both methods for better accuracy
+            faces_cv2 = detect_faces_cv2(img)
+            faces_dlib = detect_faces_dlib(img)
+            
+            # Check if any faces were detected
+            if len(faces_cv2) == 0 and len(faces_dlib) == 0:
+                raise HTTPException(status_code=400, detail="No faces detected in the uploaded image. Please upload an image containing a face.")
+            else:
+                print(f"Faces detected: {len(faces_cv2)} using OpenCV, {len(faces_dlib)} using dlib")
+        else:
+            raise HTTPException(status_code=400, detail="Could not decode the uploaded image.")
+    
+    # For video files, we'll just check if they can be opened
+    elif file.content_type.startswith('video/'):
+        # For now, we'll just check if we can read the first frame
+        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{file.filename.split('.')[-1]}") as temp_file:
+            temp_file.write(content)
+            temp_path = temp_file.name
+        
+        try:
+            cap = cv2.VideoCapture(temp_path)
+            ret, frame = cap.read()
+            cap.release()
+            
+            if not ret:
+                os.unlink(temp_path)
+                raise HTTPException(status_code=400, detail="Could not read frames from the uploaded video.")
+            
+            # Try to detect faces in the first frame
+            faces_cv2 = detect_faces_cv2(frame)
+            faces_dlib = detect_faces_dlib(frame)
+            
+            # Check if any faces were detected
+            if len(faces_cv2) == 0 and len(faces_dlib) == 0:
+                print(f"No faces detected in the first frame of the video. Video processing will continue but face swap may fail if no faces appear in other frames.")
+            else:
+                print(f"Faces detected in video: {len(faces_cv2)} using OpenCV, {len(faces_dlib)} using dlib")
+            
+            os.unlink(temp_path)
+        except Exception as e:
+            os.unlink(temp_path)
+            raise HTTPException(status_code=400, detail=f"Error processing video file: {str(e)}")
     
     # Generate unique filename
     file_extension = file.filename.split(".")[-1]

@@ -21,17 +21,40 @@ async function request(url, options = {}) {
     config.headers.Authorization = `Bearer ${token}`
   }
 
-  const response = await fetch(`${API_BASE_URL}${url}`, config)
+  try {
+    const response = await fetch(`${API_BASE_URL}${url}`, config)
 
-  if (!response.ok) {
-    logger.error('API Request Failed:', `${API_BASE_URL}${url}`, response.status);
-    throw new Error(`HTTP error! status: ${response.status}`)
+    if (!response.ok) {
+      logger.error('API Request Failed:', `${API_BASE_URL}${url}`, response.status);
+      
+      // Try to get error details from response
+      let errorMessage = `HTTP error! status: ${response.status}`;
+      try {
+        const errorData = await response.json();
+        if (errorData.detail) {
+          errorMessage = errorData.detail;
+        }
+      } catch (e) {
+        // If we can't parse the error, use the default message
+      }
+      
+      throw new Error(errorMessage);
+    }
+    
+    const data = await response.json();
+    logger.info('API Response:', `${API_BASE_URL}${url}`, data);
+    
+    return data;
+  } catch (error) {
+    logger.error('Network error in API request:', error);
+    
+    // Handle network errors
+    if (error instanceof TypeError && error.message.includes('fetch')) {
+      throw new Error('网络连接失败，请检查网络连接');
+    }
+    
+    throw error;
   }
-  
-  const data = await response.json();
-  logger.info('API Response:', `${API_BASE_URL}${url}`, data);
-  
-  return data;
 }
 
 // 上传文件
@@ -41,37 +64,77 @@ export async function uploadFile(file) {
   const formData = new FormData()
   formData.append('file', file)
 
-  const response = await fetch(`${API_BASE_URL}/upload/`, {
-    method: 'POST',
-    body: formData
-  })
+  try {
+    const response = await fetch(`${API_BASE_URL}/upload/`, {
+      method: 'POST',
+      body: formData
+    });
 
-  if (!response.ok) {
-    logger.error('Upload failed:', response.status);
-    throw new Error(`HTTP error! status: ${response.status}`)
+    if (!response.ok) {
+      logger.error('Upload failed:', response.status);
+      
+      // Try to get error details from response
+      let errorMessage = `HTTP error! status: ${response.status}`;
+      try {
+        const errorData = await response.json();
+        if (errorData.detail) {
+          errorMessage = errorData.detail;
+        }
+      } catch (e) {
+        // If we can't parse the error, use the default message
+      }
+      
+      throw new Error(errorMessage);
+    }
+    
+    const data = await response.json();
+    logger.info('Upload successful:', data);
+    
+    return data;
+  } catch (error) {
+    logger.error('Upload error:', error);
+    if (error.message.includes('No faces detected in the uploaded image')) {
+      throw new Error('上传的图片中未检测到人脸，请上传包含人脸的图片');
+    } else if (error.message.includes('Could not decode the uploaded image')) {
+      throw new Error('无法解码上传的图片，请检查文件格式');
+    } else {
+      throw error;
+    }
   }
-  
-  const data = await response.json();
-  logger.info('Upload successful:', data);
-  
-  return data;
 }
 
 // 创建换脸任务
 export async function submitTask(sourceUrl, targetUrl) {
   logger.info('Submitting task:', { sourceUrl, targetUrl });
   
-  const result = await request('/tasks/', {
-    method: 'POST',
-    body: JSON.stringify({
-      source_url: sourceUrl,
-      target_url: targetUrl
-    })
-  });
-  
-  logger.info('Task submitted successfully:', result);
-  
-  return result;
+  try {
+    const result = await request('/tasks/', {
+      method: 'POST',
+      body: JSON.stringify({
+        source_url: sourceUrl,
+        target_url: targetUrl
+      })
+    });
+    
+    logger.info('Task submitted successfully:', result);
+    
+    return result;
+  } catch (error) {
+    logger.error('Task submission error:', error);
+    
+    // Check for specific face detection errors
+    if (error.message.includes("No faces detected in source image")) {
+      throw new Error('源图片中未检测到人脸，请上传包含人脸的源图片');
+    } else if (error.message.includes("No faces detected in target image")) {
+      throw new Error('目标图片中未检测到人脸，请上传包含人脸的目标图片');
+    } else if (error.message.includes("No faces detected in source")) {
+      throw new Error('源文件中未检测到人脸，请上传包含人脸的源文件');
+    } else if (error.message.includes("No faces detected in target")) {
+      throw new Error('目标文件中未检测到人脸，请上传包含人脸的目标文件');
+    } else {
+      throw error;
+    }
+  }
 }
 
 // 获取任务列表
