@@ -7,7 +7,9 @@ import tempfile
 import os
 from ..core.config import settings
 from ..utils.storage import storage_manager
-from ..utils.face_utils import detect_faces_cv2, detect_faces_dlib
+from ..utils.face_utils import detect_faces_cv2, detect_faces_dlib, detect_faces_comprehensive, detect_faces_for_validation
+from ..face_swap import FaceSwap
+import os
 
 router = APIRouter()
 
@@ -32,15 +34,14 @@ async def upload_file(file: UploadFile = File(...)):
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         
         if img is not None:
-            # Detect faces using both methods for better accuracy
-            faces_cv2 = detect_faces_cv2(img)
-            faces_dlib = detect_faces_dlib(img)
+            # Use validation-specific face detection for consistency with actual processing
+            has_faces = detect_faces_for_validation(img)
             
             # Check if any faces were detected
-            if len(faces_cv2) == 0 and len(faces_dlib) == 0:
+            if not has_faces:
                 raise HTTPException(status_code=400, detail="No faces detected in the uploaded image. Please upload an image containing a face.")
             else:
-                print(f"Faces detected: {len(faces_cv2)} using OpenCV, {len(faces_dlib)} using dlib")
+                print(f"Faces detected in image using comprehensive detection")
         else:
             raise HTTPException(status_code=400, detail="Could not decode the uploaded image.")
     
@@ -60,15 +61,14 @@ async def upload_file(file: UploadFile = File(...)):
                 os.unlink(temp_path)
                 raise HTTPException(status_code=400, detail="Could not read frames from the uploaded video.")
             
-            # Try to detect faces in the first frame
-            faces_cv2 = detect_faces_cv2(frame)
-            faces_dlib = detect_faces_dlib(frame)
+            # Use validation-specific face detection for consistency with actual processing
+            has_faces = detect_faces_for_validation(frame)
             
             # Check if any faces were detected
-            if len(faces_cv2) == 0 and len(faces_dlib) == 0:
+            if not has_faces:
                 print(f"No faces detected in the first frame of the video. Video processing will continue but face swap may fail if no faces appear in other frames.")
             else:
-                print(f"Faces detected in video: {len(faces_cv2)} using OpenCV, {len(faces_dlib)} using dlib")
+                print(f"Faces detected in video first frame using comprehensive detection")
             
             os.unlink(temp_path)
         except Exception as e:

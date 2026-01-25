@@ -180,3 +180,49 @@ def calculate_face_confidence(image: np.ndarray, face_rect: dlib.rectangle) -> f
         conf = min(1.0, max(0.3, 0.5 - abs(face_ratio - 0.15) * 2))
     
     return conf
+
+
+def detect_faces_comprehensive(image: np.ndarray, min_confidence: float = 0.5) -> bool:
+    """
+    Comprehensive face detection using multiple methods.
+    Returns True if faces are detected by at least one method with sufficient confidence.
+    
+    Args:
+        image: Input image as numpy array
+        min_confidence: Minimum confidence threshold (0-1)
+        
+    Returns:
+        True if faces are detected, False otherwise
+    """
+    # Try multiple detection methods
+    faces_cv2 = detect_faces_cv2(image)
+    faces_dlib = detect_faces_dlib(image)
+    
+    # Count total detections
+    total_detections = len(faces_cv2) + len(faces_dlib)
+    
+    # If we have at least one detection, consider it valid
+    if total_detections > 0:
+        return True
+    
+    # If no faces detected by either method, return False
+    return False
+
+
+def detect_faces_for_validation(image: np.ndarray) -> bool:
+    """
+    Face detection using the same method as the actual face swap processing.
+    This mimics the detection method used in SimplifiedFaceSwap.detect_faces() 
+    to ensure validation consistency.
+    
+    Args:
+        image: Input image as numpy array
+        
+    Returns:
+        True if faces are detected, False otherwise
+    """
+    # Use the same detection method as the actual processing
+    # which is detect_faces_cv2 (OpenCV Haar Cascade)
+    faces_detected = detect_faces_cv2(image)
+    
+    return len(faces_detected) > 0

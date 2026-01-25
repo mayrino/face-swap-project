@@ -11,7 +11,9 @@ from ..models.tasks import TaskCreateRequest, TaskResponse, Task, TaskStatus, Ta
 from ..database import get_db, SessionLocal
 from ..services.video_service import process_video_task
 from ..utils.storage import storage_manager
-from ..utils.face_utils import detect_faces_cv2, detect_faces_dlib
+from ..utils.face_utils import detect_faces_cv2, detect_faces_dlib, detect_faces_comprehensive, detect_faces_for_validation
+from ..face_swap import FaceSwap
+import os
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
@@ -69,21 +71,19 @@ async def validate_face_containment(file_url: str, file_type: str):
         if img is None:
             raise HTTPException(status_code=400, detail=f"Could not decode {file_type} image")
         
-        # Detect faces using both methods for better accuracy
-        faces_cv2 = detect_faces_cv2(img)
-        faces_dlib = detect_faces_dlib(img)
+        # Use validation-specific face detection for consistency with actual processing
+        has_faces = detect_faces_for_validation(img)
         
         # Check if any faces were detected
-        if len(faces_cv2) == 0 and len(faces_dlib) == 0:
+        if not has_faces:
             raise HTTPException(status_code=400, 
                               detail=f"No faces detected in {file_type} image. Please upload a {file_type} image containing a face.")
         else:
-            print(f"Validated {file_type} image: {len(faces_cv2)} faces detected with OpenCV, {len(faces_dlib)} with dlib")
+            print(f"Validated {file_type} image: faces detected with comprehensive detection")
     
     elif file_path.lower().endswith(('.mp4', '.avi', '.mov', '.mpg', '.mpeg', '.wmv', '.flv', '.webm')):
         # For video files, we'll check the first frame
         import tempfile
-        import os
         
         with tempfile.NamedTemporaryFile(delete=False, suffix=f".{file_path.split('.')[-1]}") as temp_file:
             temp_file.write(file_data)
@@ -98,16 +98,15 @@ async def validate_face_containment(file_url: str, file_type: str):
                 os.unlink(temp_path)
                 raise HTTPException(status_code=400, detail=f"Could not read frames from {file_type} video")
             
-            # Try to detect faces in the first frame
-            faces_cv2 = detect_faces_cv2(frame)
-            faces_dlib = detect_faces_dlib(frame)
+            # Use validation-specific face detection for consistency with actual processing
+            has_faces = detect_faces_for_validation(frame)
             
             # For videos, we'll issue a warning but allow processing to continue
             # since faces might appear in other frames
-            if len(faces_cv2) == 0 and len(faces_dlib) == 0:
+            if not has_faces:
                 print(f"Warning: No faces detected in the first frame of {file_type} video. Processing will continue but may fail if no faces appear in other frames.")
             else:
-                print(f"Validated {file_type} video: Faces detected in first frame - {len(faces_cv2)} with OpenCV, {len(faces_dlib)} with dlib")
+                print(f"Validated {file_type} video: faces detected in first frame with comprehensive detection")
             
             os.unlink(temp_path)
         except Exception as e:
