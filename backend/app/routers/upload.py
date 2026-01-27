@@ -8,6 +8,7 @@ import os
 from ..core.config import settings
 from ..utils.storage import storage_manager
 from ..utils.face_utils import detect_faces_cv2, detect_faces_dlib, detect_faces_comprehensive, detect_faces_for_validation
+from ..utils.video_utils import get_video_info
 from ..face_swap import FaceSwap
 import os
 
@@ -53,6 +54,16 @@ async def upload_file(file: UploadFile = File(...)):
             temp_path = temp_file.name
         
         try:
+            # Check video duration
+            video_info = get_video_info(temp_path)
+            duration = video_info['duration']
+            
+            # Check if video duration exceeds 15 seconds
+            if duration > 15:
+                os.unlink(temp_path)
+                raise HTTPException(status_code=400, 
+                                  detail=f"Video duration ({duration:.2f}s) exceeds the maximum allowed length of 15 seconds. Please use video editing software to split long videos into 15-second segments.")
+            
             cap = cv2.VideoCapture(temp_path)
             ret, frame = cap.read()
             cap.release()

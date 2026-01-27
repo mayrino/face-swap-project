@@ -87,7 +87,7 @@ export default {
       logger.info('File dropped:', file?.name);
       this.processFile(file)
     },
-    processFile(file) {
+    async processFile(file) {
       if (!file) {
         logger.warn('No file provided to processFile');
         return
@@ -111,6 +111,16 @@ export default {
         return
       }
       
+      // Check video duration if it's a video file
+      if (file.type.startsWith('video/')) {
+        const duration = await this.getVideoDuration(file);
+        if (duration > 15) {
+          logger.warn(`Video duration ${duration}s exceeds 15s limit`);
+          alert(`视频时长 (${duration.toFixed(2)}秒) 超过了15秒的最大限制。请使用视频编辑软件将长视频剪辑成15秒的片段。`);
+          return;
+        }
+      }
+      
       this.selectedFile = file
       this.previewUrl = URL.createObjectURL(file)
       
@@ -118,6 +128,26 @@ export default {
       
       // Emit event to parent component
       this.$emit('file-selected', file)
+    },
+    
+    getVideoDuration(file) {
+      return new Promise((resolve, reject) => {
+        const video = document.createElement('video');
+        video.preload = 'metadata';
+        
+        video.onloadedmetadata = () => {
+          window.URL.revokeObjectURL(video.src);
+          resolve(video.duration);
+        };
+        
+        video.onerror = () => {
+          window.URL.revokeObjectURL(video.src);
+          logger.error('Error loading video metadata');
+          reject(new Error('Could not get video duration'));
+        };
+        
+        video.src = URL.createObjectURL(file);
+      });
     },
     formatFileSize(bytes) {
       if (bytes === 0) return '0 Bytes'

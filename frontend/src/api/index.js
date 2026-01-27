@@ -97,6 +97,8 @@ export async function uploadFile(file) {
       throw new Error('上传的图片中未检测到人脸，请上传包含人脸的图片');
     } else if (error.message.includes('Could not decode the uploaded image')) {
       throw new Error('无法解码上传的图片，请检查文件格式');
+    } else if (error.message.includes('exceeds the maximum allowed length')) {
+      throw new Error(error.message);
     } else {
       throw error;
     }
@@ -131,6 +133,8 @@ export async function submitTask(sourceUrl, targetUrl) {
       throw new Error('源文件中未检测到人脸，请上传包含人脸的源文件');
     } else if (error.message.includes("No faces detected in target")) {
       throw new Error('目标文件中未检测到人脸，请上传包含人脸的目标文件');
+    } else if (error.message.includes('exceeds the maximum allowed length')) {
+      throw new Error(error.message);
     } else {
       throw error;
     }
