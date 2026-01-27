@@ -8,21 +8,27 @@ from ..utils.storage import storage_manager
 from ..database import get_db
 from ..models.tasks import TaskDB, TaskStatus
 from sqlalchemy.orm import Session
+from .video_service import extract_frames, reconstruct_video
 
 
 def process_face_swap_sync(source_url: str, target_url: str, db_session: Session = None) -> str:
     """
-    Synchronous face swap operation (simplified for images)
+    Synchronous face swap operation supporting both images and videos
     
     Args:
         source_url: URL to source image containing face to swap
-        target_url: URL to target image containing face to replace
+        target_url: URL to target image/video containing face to replace
         db_session: Database session
         
     Returns:
-        URL to the result image
+        URL to the result image/video
     """
     print(f"Processing face swap: {source_url} -> {target_url}")
+    
+    # Determine if target is image or video
+    target_path = urlparse(target_url).path
+    target_ext = target_path.lower().split('.')[-1]
+    is_video = target_ext in ['mp4', 'avi', 'mov', 'mpg', 'mpeg', 'wmv', 'flv', 'webm']
     
     # Initialize face swap engine with model path
     import os
@@ -33,54 +39,187 @@ def process_face_swap_sync(source_url: str, target_url: str, db_session: Session
         model_path = None
     face_swapper = FaceSwap(model_path=model_path)
     
-    # Download source and target files from storage
+    # Download source file from storage
     source_data = storage_manager.download_file(urlparse(source_url).path.lstrip('/'))
-    target_data = storage_manager.download_file(urlparse(target_url).path.lstrip('/'))
+    if not source_data:
+        raise ValueError("Failed to download source file")
     
-    if not source_data or not target_data:
-        raise ValueError("Failed to download source or target file")
-    
-    # Convert data to OpenCV images
+    # Convert source data to OpenCV image
     source_nparr = np.frombuffer(source_data, np.uint8)
-    target_nparr = np.frombuffer(target_data, np.uint8)
     source_img = cv2.imdecode(source_nparr, cv2.IMREAD_COLOR)
-    target_img = cv2.imdecode(target_nparr, cv2.IMREAD_COLOR)
     
-    if source_img is None or target_img is None:
-        raise ValueError("Failed to decode source or target image")
+    if source_img is None:
+        raise ValueError("Failed to decode source image")
     
-    print(f"Source image shape: {source_img.shape}, Target image shape: {target_img.shape}")
-    
-    # Detect faces before swapping
+    # Detect faces in source image
     source_faces = face_swapper.detect_faces(source_img)
-    target_faces = face_swapper.detect_faces(target_img)
-    
-    print(f"Detected {len(source_faces)} faces in source image and {len(target_faces)} faces in target image")
+    print(f"Detected {len(source_faces)} faces in source image")
     
     if len(source_faces) == 0:
         raise ValueError("No faces detected in source image")
-    if len(target_faces) == 0:
-        raise ValueError("No faces detected in target image")
     
-    # Perform face swap
-    result_img = face_swapper.swap_faces(source_img, target_img)
-    
-    # Check if result image is valid
-    if result_img is None:
-        raise ValueError("Face swap resulted in None image")
-    
-    # Encode result image
-    _, result_encoded = cv2.imencode('.jpg', result_img)
-    if result_encoded is None:
-        raise ValueError("Failed to encode result image")
-    
-    result_bytes = result_encoded.tobytes()
-    
-    # Upload result to storage
-    result_filename = f"result_{abs(hash(source_url + target_url)) % 1000000}.jpg"
-    result_url = storage_manager.upload_file(result_bytes, result_filename, "results")
-    
-    return result_url
+    if is_video:
+        # Process video target
+        print("Processing video target...")
+        
+        # Download target video file
+        target_data = storage_manager.download_file(urlparse(target_url).path.lstrip('/'))
+        if not target_data:
+            raise ValueError("Failed to download target video file")
+        
+        # Save target video temporarily
+        import tempfile
+        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{target_ext}") as temp_target:
+            temp_target.write(target_data)
+            temp_target_path = temp_target.name
+        
+        try:
+            # Get video info to validate duration
+            from ..utils.video_utils import get_video_info, extract_audio, merge_audio_with_video
+            video_info = get_video_info(temp_target_path)
+            duration = video_info['duration']
+            
+            if duration > 15:
+                raise ValueError(f"Video duration ({duration:.2f}s) exceeds maximum allowed length of 15 seconds")
+            
+            # Extract audio from original video if present
+            original_audio_path = None
+            try:
+                audio_temp = tempfile.NamedTemporaryFile(delete=False, suffix='.aac')
+                audio_temp.close()
+                original_audio_path = extract_audio(temp_target_path, audio_temp.name)
+                if original_audio_path:
+                    print("Original audio extracted successfully")
+                else:
+                    print("No audio found in original video")
+            except Exception as e:
+                print(f"Could not extract audio: {e}")
+            
+            # Extract frames from target video
+            with tempfile.TemporaryDirectory() as temp_dir:
+                print(f"Extracting frames from video...")
+                frame_paths = extract_frames(temp_target_path, temp_dir)
+                
+                print(f"Processing {len(frame_paths)} frames...")
+                
+                # Process each frame
+                for i, frame_path in enumerate(frame_paths):
+                    print(f"Processing frame {i+1}/{len(frame_paths)}")
+                    
+                    # Load frame
+                    frame = cv2.imread(frame_path)
+                    if frame is None:
+                        print(f"Warning: Could not read frame {frame_path}")
+                        continue
+                    
+                    # Detect faces in the frame
+                    target_faces = face_swapper.detect_faces(frame)
+                    
+                    # Perform face swap on frame if faces are detected
+                    if len(target_faces) > 0:
+                        try:
+                            swapped_frame = face_swapper.swap_faces(source_img, frame)
+                            # Save swapped frame with verification
+                            success = cv2.imwrite(frame_path, swapped_frame)
+                            if not success:
+                                print(f"Warning: Could not write processed frame {frame_path}")
+                        except ValueError as e:
+                            print(f"Error swapping faces in frame {i+1}: {e}")
+                            # Keep original frame if swap fails
+                            continue
+                    else:
+                        print(f"No faces detected in frame {i+1}, keeping original")
+                
+                # Create output video from processed frames
+                result_filename = f"result_{abs(hash(source_url + target_url)) % 1000000}_temp.mp4"
+                result_path = os.path.join(os.path.dirname(temp_target_path), result_filename)
+                
+                fps = video_info.get('fps', 30)  # Use original FPS or default to 30
+                print(f"Reconstructing video with FPS: {fps}")
+                reconstruct_video(temp_dir, fps, result_path)
+                
+                # Verify that the result video was created successfully
+                if not os.path.exists(result_path):
+                    raise ValueError(f"Failed to create result video: {result_path}")
+                print(f"Video reconstruction completed successfully: {result_path}")
+                
+                # If original audio exists, merge it with the processed video
+                final_result_path = result_path
+                if original_audio_path:
+                    print("Merging audio with processed video...")
+                    final_result_filename = f"result_{abs(hash(source_url + target_url)) % 1000000}.mp4"
+                    final_result_path = os.path.join(os.path.dirname(temp_target_path), final_result_filename)
+                    try:
+                        final_result_path = merge_audio_with_video(result_path, original_audio_path, final_result_path)
+                        print(f"Audio merged successfully: {final_result_path}")
+                    except Exception as e:
+                        print(f"Could not merge audio: {e}, using video without audio")
+                        final_result_path = result_path
+                
+                # Upload the final result video to storage
+                with open(final_result_path, 'rb') as f:
+                    result_bytes = f.read()
+                
+                result_filename_final = os.path.basename(final_result_path)
+                result_url = storage_manager.upload_file(result_bytes, result_filename_final, "results")
+                
+        finally:
+            # Clean up temporary files
+            if os.path.exists(temp_target_path):
+                os.unlink(temp_target_path)
+            # Clean up temporary result if different from final
+            temp_result_path = os.path.join(os.path.dirname(temp_target_path), f"result_{abs(hash(source_url + target_url)) % 1000000}_temp.mp4")
+            if 'final_result_path' in locals() and os.path.exists(temp_result_path) and temp_result_path != final_result_path:
+                os.unlink(temp_result_path)
+            # Clean up audio temp file if it exists
+            if 'original_audio_path' in locals() and original_audio_path and os.path.exists(original_audio_path):
+                os.unlink(original_audio_path)
+        
+        return result_url
+    else:
+        # Process image target
+        print("Processing image target...")
+        
+        # Download target file from storage
+        target_data = storage_manager.download_file(urlparse(target_url).path.lstrip('/'))
+        if not target_data:
+            raise ValueError("Failed to download target file")
+        
+        # Convert target data to OpenCV image
+        target_nparr = np.frombuffer(target_data, np.uint8)
+        target_img = cv2.imdecode(target_nparr, cv2.IMREAD_COLOR)
+        
+        if target_img is None:
+            raise ValueError("Failed to decode target image")
+        
+        print(f"Source image shape: {source_img.shape}, Target image shape: {target_img.shape}")
+        
+        # Detect faces in target image
+        target_faces = face_swapper.detect_faces(target_img)
+        print(f"Detected {len(target_faces)} faces in target image")
+        
+        if len(target_faces) == 0:
+            raise ValueError("No faces detected in target image")
+        
+        # Perform face swap
+        result_img = face_swapper.swap_faces(source_img, target_img)
+        
+        # Check if result image is valid
+        if result_img is None:
+            raise ValueError("Face swap resulted in None image")
+        
+        # Encode result image
+        _, result_encoded = cv2.imencode('.jpg', result_img)
+        if result_encoded is None:
+            raise ValueError("Failed to encode result image")
+        
+        result_bytes = result_encoded.tobytes()
+        
+        # Upload result to storage
+        result_filename = f"result_{abs(hash(source_url + target_url)) % 1000000}.jpg"
+        result_url = storage_manager.upload_file(result_bytes, result_filename, "results")
+        
+        return result_url
 
 
 async def process_face_swap(source_url: str, target_url: str) -> str:
@@ -98,8 +237,7 @@ async def process_face_swap(source_url: str, target_url: str) -> str:
     # For this implementation, we're focusing on the core face swap logic
     print(f"Processing face swap: {source_url} -> {target_url}")
     
-    # Actually call the synchronous function for image processing
-    # Pass None for db_session as it's not used in the current implementation
+    # Call the synchronous function which handles both image and video targets
     result_url = process_face_swap_sync(source_url, target_url, None)
     return result_url
 

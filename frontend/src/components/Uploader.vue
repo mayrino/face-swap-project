@@ -14,6 +14,17 @@
       </div>
     </div>
     
+    <!-- Notification area for validation errors -->
+    <div class="notification-area" v-if="notification">
+      <div 
+        :class="['notification', notification.type]"
+        @click="clearNotification"
+      >
+        <span class="notification-message">{{ notification.message }}</span>
+        <span class="notification-close">&times;</span>
+      </div>
+    </div>
+    
     <div v-if="selectedFile" class="file-preview">
       <h3>已选择文件</h3>
       <p>{{ selectedFile.name }} ({{ formatFileSize(selectedFile.size) }})</p>
@@ -42,7 +53,8 @@ export default {
     return {
       selectedFile: null,
       previewUrl: null,
-      dragOver: false
+      dragOver: false,
+      notification: null
     }
   },
   created() {
@@ -64,6 +76,24 @@ export default {
         this.previewUrl = null;
       }
       this.selectedFile = null;
+    },
+    
+    // Method to show notification
+    showNotification(message, type = 'error') {
+      this.notification = {
+        message,
+        type
+      };
+      
+      // Auto-clear notification after 5 seconds
+      setTimeout(() => {
+        this.clearNotification();
+      }, 5000);
+    },
+    
+    // Method to clear notification
+    clearNotification() {
+      this.notification = null;
     },
     
     handleFileSelect(event) {
@@ -95,6 +125,9 @@ export default {
       
       logger.info('Processing file:', file.name, file.size, file.type);
       
+      // Clear any existing notification
+      this.clearNotification();
+      
       // Validate file type
       const validTypes = this.accept.split(',').map(t => t.trim())
       const isValidType = validTypes.some(type => {
@@ -107,16 +140,30 @@ export default {
       
       if (!isValidType) {
         logger.warn('Invalid file type:', file.type);
-        alert('不支持的文件类型')
+        this.showNotification('不支持的文件类型', 'error');
         return
       }
       
       // Check video duration if it's a video file
       if (file.type.startsWith('video/')) {
-        const duration = await this.getVideoDuration(file);
-        if (duration > 15) {
-          logger.warn(`Video duration ${duration}s exceeds 15s limit`);
-          alert(`视频时长 (${duration.toFixed(2)}秒) 超过了15秒的最大限制。请使用视频编辑软件将长视频剪辑成15秒的片段。`);
+        try {
+          const duration = await this.getVideoDuration(file);
+          if (duration > 15) {
+            logger.warn(`Video duration ${duration}s exceeds 15s limit`);
+            this.showNotification(`视频时长 (${duration.toFixed(2)}秒) 超过了15秒的最大限制。请使用视频编辑软件将长视频剪辑成15秒的片段。`, 'error');
+            // Reset the file input to allow selecting the same file again
+            if (this.$refs.fileInput) {
+              this.$refs.fileInput.value = '';
+            }
+            return;
+          }
+        } catch (error) {
+          logger.error('Error getting video duration:', error);
+          this.showNotification('无法读取视频时长信息，请确认视频文件有效', 'error');
+          // Reset the file input to allow selecting the same file again
+          if (this.$refs.fileInput) {
+            this.$refs.fileInput.value = '';
+          }
           return;
         }
       }
@@ -226,5 +273,69 @@ export default {
 .video-preview video {
   max-width: 100%;
   max-height: 300px;
+}
+
+.notification-area {
+  margin: 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+}
+
+.notification {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  border-radius: 4px;
+  width: 100%;
+  max-width: 600px;
+  box-sizing: border-box;
+  font-size: 14px;
+  cursor: pointer;
+  animation: slideIn 0.3s ease;
+  transition: opacity 0.3s ease;
+}
+
+.notification.error {
+  background-color: #f8d7da;
+  color: #721c24;
+  border: 1px solid #f5c6cb;
+}
+
+.notification.warning {
+  background-color: #fff3cd;
+  color: #856404;
+  border: 1px solid #ffeaa7;
+}
+
+.notification.success {
+  background-color: #d4edda;
+  color: #155724;
+  border: 1px solid #c3e6c3;
+}
+
+.notification-message {
+  flex-grow: 1;
+  margin-right: 8px;
+}
+
+.notification-close {
+  font-weight: bold;
+  font-size: 18px;
+  line-height: 1;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
 }
 </style>

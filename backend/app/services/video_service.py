@@ -67,7 +67,7 @@ async def process_video_task(source_path: str, target_path: str, output_path: st
     return result_path
 
 
-async def extract_frames(video_path: str, output_dir: str) -> list:
+def extract_frames(video_path: str, output_dir: str) -> list:
     """
     Extract frames from video
     
@@ -78,18 +78,12 @@ async def extract_frames(video_path: str, output_dir: str) -> list:
     Returns:
         List of paths to extracted frames
     """
-    # Placeholder implementation
-    # In actual implementation, this would use OpenCV to extract frames
-    print(f"Extracting frames from {video_path} to {output_dir}")
-    
-    # Create output directory
-    os.makedirs(output_dir, exist_ok=True)
-    
-    # Return empty list (placeholder)
-    return []
+    from ..utils.video_utils import extract_frames as extract_utility_frames
+    # Use the utility function to extract frames
+    return extract_utility_frames(video_path, output_dir)
 
 
-async def reconstruct_video(frames_dir: str, fps: int, output_path: str) -> str:
+def reconstruct_video(frames_dir: str, fps: int, output_path: str) -> str:
     """
     Reconstruct video from frames
     
@@ -101,12 +95,12 @@ async def reconstruct_video(frames_dir: str, fps: int, output_path: str) -> str:
     Returns:
         Path to the output video
     """
-    # Placeholder implementation
-    # In actual implementation, this would use OpenCV to reconstruct video
-    print(f"Reconstructing video from {frames_dir} to {output_path}")
-    
-    # Create output directory
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    
-    # Return output path (placeholder)
-    return output_path
+    from ..utils.video_utils import create_video_from_frames, create_video_from_frames_ffmpeg
+    # Use the ffmpeg-based function for better codec support, fallback to OpenCV
+    try:
+        # Use the ffmpeg-based utility function to create video from frames
+        return create_video_from_frames_ffmpeg(frames_dir, output_path, float(fps))
+    except Exception as e:
+        print(f"FFmpeg video creation failed: {e}, falling back to OpenCV method")
+        # Fall back to the OpenCV-based function
+        return create_video_from_frames(frames_dir, output_path, float(fps))
