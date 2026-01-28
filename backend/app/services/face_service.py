@@ -9,21 +9,26 @@ from ..database import get_db
 from ..models.tasks import TaskDB, TaskStatus
 from sqlalchemy.orm import Session
 from .video_service import extract_frames, reconstruct_video
+import threading
 
 
-def process_face_swap_sync(source_url: str, target_url: str, db_session: Session = None) -> str:
+def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None, db_session: Session = None) -> str:
     """
     Synchronous face swap operation supporting both images and videos
     
     Args:
         source_url: URL to source image containing face to swap
         target_url: URL to target image/video containing face to replace
+        task_id: ID of the task for cancellation checking
         db_session: Database session
         
     Returns:
         URL to the result image/video
     """
     print(f"Processing face swap: {source_url} -> {target_url}")
+    
+    # Import here to avoid circular imports
+    from ..routers.tasks import active_tasks, cancellation_lock
     
     # Determine if target is image or video
     target_path = urlparse(target_url).path
@@ -57,6 +62,13 @@ def process_face_swap_sync(source_url: str, target_url: str, db_session: Session
     
     if len(source_faces) == 0:
         raise ValueError("No faces detected in source image")
+    
+    # Check for cancellation before processing
+    if task_id:
+        with cancellation_lock:
+            if active_tasks.get(task_id, {}).get('cancelled', False):
+                print(f"Task {task_id} was cancelled before processing")
+                raise asyncio.CancelledError("Task cancelled")
     
     if is_video:
         # Process video target
@@ -104,6 +116,13 @@ def process_face_swap_sync(source_url: str, target_url: str, db_session: Session
                 
                 # Process each frame
                 for i, frame_path in enumerate(frame_paths):
+                    # Check for cancellation during processing
+                    if task_id:
+                        with cancellation_lock:
+                            if active_tasks.get(task_id, {}).get('cancelled', False):
+                                print(f"Task {task_id} was cancelled during frame processing")
+                                raise asyncio.CancelledError("Task cancelled")
+                    
                     print(f"Processing frame {i+1}/{len(frame_paths)}")
                     
                     # Load frame
@@ -130,6 +149,13 @@ def process_face_swap_sync(source_url: str, target_url: str, db_session: Session
                     else:
                         print(f"No faces detected in frame {i+1}, keeping original")
                 
+                # Check for cancellation before video reconstruction
+                if task_id:
+                    with cancellation_lock:
+                        if active_tasks.get(task_id, {}).get('cancelled', False):
+                            print(f"Task {task_id} was cancelled before video reconstruction")
+                            raise asyncio.CancelledError("Task cancelled")
+                
                 # Create output video from processed frames
                 result_filename = f"result_{abs(hash(source_url + target_url)) % 1000000}_temp.mp4"
                 result_path = os.path.join(os.path.dirname(temp_target_path), result_filename)
@@ -137,6 +163,13 @@ def process_face_swap_sync(source_url: str, target_url: str, db_session: Session
                 fps = video_info.get('fps', 30)  # Use original FPS or default to 30
                 print(f"Reconstructing video with FPS: {fps}")
                 reconstruct_video(temp_dir, fps, result_path)
+                
+                # Check for cancellation after reconstruction
+                if task_id:
+                    with cancellation_lock:
+                        if active_tasks.get(task_id, {}).get('cancelled', False):
+                            print(f"Task {task_id} was cancelled after video reconstruction")
+                            raise asyncio.CancelledError("Task cancelled")
                 
                 # Verify that the result video was created successfully
                 if not os.path.exists(result_path):
@@ -155,6 +188,13 @@ def process_face_swap_sync(source_url: str, target_url: str, db_session: Session
                     except Exception as e:
                         print(f"Could not merge audio: {e}, using video without audio")
                         final_result_path = result_path
+                
+                # Check for cancellation before uploading result
+                if task_id:
+                    with cancellation_lock:
+                        if active_tasks.get(task_id, {}).get('cancelled', False):
+                            print(f"Task {task_id} was cancelled before result upload")
+                            raise asyncio.CancelledError("Task cancelled")
                 
                 # Upload the final result video to storage
                 with open(final_result_path, 'rb') as f:
@@ -179,6 +219,13 @@ def process_face_swap_sync(source_url: str, target_url: str, db_session: Session
     else:
         # Process image target
         print("Processing image target...")
+        
+        # Check for cancellation before image processing
+        if task_id:
+            with cancellation_lock:
+                if active_tasks.get(task_id, {}).get('cancelled', False):
+                    print(f"Task {task_id} was cancelled before image processing")
+                    raise asyncio.CancelledError("Task cancelled")
         
         # Download target file from storage
         target_data = storage_manager.download_file(urlparse(target_url).path.lstrip('/'))
@@ -222,13 +269,14 @@ def process_face_swap_sync(source_url: str, target_url: str, db_session: Session
         return result_url
 
 
-async def process_face_swap(source_url: str, target_url: str) -> str:
+async def process_face_swap(source_url: str, target_url: str, task_id: str = None) -> str:
     """
     Process face swap operation
     
     Args:
         source_url: URL to source image/video containing face to swap
         target_url: URL to target image/video containing face to replace
+        task_id: ID of the task for cancellation checking
         
     Returns:
         URL to the result image/video
@@ -238,7 +286,7 @@ async def process_face_swap(source_url: str, target_url: str) -> str:
     print(f"Processing face swap: {source_url} -> {target_url}")
     
     # Call the synchronous function which handles both image and video targets
-    result_url = process_face_swap_sync(source_url, target_url, None)
+    result_url = process_face_swap_sync(source_url, target_url, task_id, None)
     return result_url
 
 

@@ -6,6 +6,8 @@ import asyncio
 import cv2
 import numpy as np
 from urllib.parse import urlparse
+import threading
+import concurrent.futures
 
 from ..models.tasks import TaskCreateRequest, TaskResponse, Task, TaskStatus, TaskDB
 from ..database import get_db, SessionLocal
@@ -16,6 +18,13 @@ from ..face_swap import FaceSwap
 import os
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
+
+# Global dictionary to track active asyncio tasks
+active_tasks = {}
+cancellation_lock = threading.Lock()
+
+# Thread pool executor for running tasks
+executor = concurrent.futures.ThreadPoolExecutor(max_workers=2)
 
 router = APIRouter()
 
@@ -139,8 +148,11 @@ async def create_task(request: TaskCreateRequest, db: Session = Depends(get_db))
     db.commit()
     db.refresh(db_task)
     
-    # Process the task in the background
-    asyncio.create_task(process_task(task_id, request, db))
+    # Process the task in the background and store the task object
+    task_obj = asyncio.create_task(process_task(task_id, request, db))
+    # Store the asyncio task object for cancellation
+    with cancellation_lock:
+        active_tasks[task_id] = {'task_object': task_obj, 'cancelled': False}
     
     return get_task_response_from_db(db_task)
 
@@ -166,6 +178,39 @@ async def list_tasks(skip: int = 0, limit: int = 20, db: Session = Depends(get_d
     return [get_task_response_from_db(task) for task in db_tasks]
 
 
+@router.put("/tasks/{task_id}/cancel", response_model=TaskResponse)
+async def cancel_task(task_id: str, db: Session = Depends(get_db)):
+    """
+    Cancel a running task
+    """
+    db_task = db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
+    if not db_task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    
+    # Check if task is already completed, failed, or cancelled
+    if db_task.status in [TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED]:
+        return get_task_response_from_db(db_task)
+    
+    # Mark task for cancellation
+    with cancellation_lock:
+        if task_id in active_tasks:
+            active_tasks[task_id]['cancelled'] = True
+            # Cancel the asyncio task if it exists
+            task_obj = active_tasks[task_id].get('task_object')
+            if task_obj and not task_obj.done():
+                task_obj.cancel()
+                print(f"Task {task_id} asyncio task cancelled")
+            print(f"Task {task_id} marked for cancellation")
+        else:
+            # Task might not be in active_tasks if it's not currently processing
+            # Directly update the database status
+            db_task.status = TaskStatus.CANCELLED
+            db_task.updated_at = datetime.utcnow()
+            db.commit()
+    
+    return get_task_response_from_db(db_task)
+
+
 async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
     """
     Process the face swap task in the background
@@ -179,12 +224,57 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
             db_task.updated_at = datetime.utcnow()
             db.commit()
         
+        # Add task to active tasks with cancellation flag
+        with cancellation_lock:
+            active_tasks[task_id] = {'cancelled': False}
+        
         # Close the database session to avoid issues with background tasks
         db.close()
         
         # Process the face swap
         from ..services.face_service import process_face_swap
-        result_url = await process_face_swap(request.source_url, request.target_url)
+        
+        # Check for cancellation before processing
+        with cancellation_lock:
+            if active_tasks.get(task_id, {}).get('cancelled', False):
+                print(f"Task {task_id} was cancelled before processing")
+                # Update status to cancelled
+                from ..database import SessionLocal
+                new_db = SessionLocal()
+                try:
+                    db_task = new_db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
+                    if db_task:
+                        db_task.status = TaskStatus.CANCELLED
+                        db_task.updated_at = datetime.utcnow()
+                        new_db.commit()
+                    print(f"Task {task_id} marked as cancelled")
+                finally:
+                    new_db.close()
+                return
+        
+        # Import the synchronous function here to avoid circular imports
+        from ..services.face_service import process_face_swap_sync
+        # Run the intensive face swap operation in a separate thread to avoid blocking the event loop
+        import asyncio
+        result_url = await asyncio.to_thread(process_face_swap_sync, request.source_url, request.target_url, task_id)
+        
+        # Check for cancellation after processing
+        with cancellation_lock:
+            if active_tasks.get(task_id, {}).get('cancelled', False):
+                print(f"Task {task_id} was cancelled after processing")
+                # Update status to cancelled
+                from ..database import SessionLocal
+                new_db = SessionLocal()
+                try:
+                    db_task = new_db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
+                    if db_task:
+                        db_task.status = TaskStatus.CANCELLED
+                        db_task.updated_at = datetime.utcnow()
+                        new_db.commit()
+                    print(f"Task {task_id} marked as cancelled")
+                finally:
+                    new_db.close()
+                return
         
         # Reopen a new database session to update the task status
         from ..database import SessionLocal
@@ -201,18 +291,55 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
         finally:
             new_db.close()
     
-    except Exception as e:
-        # Reopen a new database session to update the error status
+    except asyncio.CancelledError:
+        # Task was cancelled via asyncio cancellation
+        print(f"Task {task_id} was cancelled (asyncio cancellation)")
         from ..database import SessionLocal
         new_db = SessionLocal()
         try:
             db_task = new_db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
             if db_task:
-                db_task.status = TaskStatus.FAILED
-                db_task.error_message = str(e)
+                db_task.status = TaskStatus.CANCELLED
                 db_task.updated_at = datetime.utcnow()
                 new_db.commit()
-            
-            print(f"Task {task_id} failed with error: {str(e)}")
+            print(f"Task {task_id} marked as cancelled")
         finally:
             new_db.close()
+    except Exception as e:
+        # Check if the task was cancelled
+        with cancellation_lock:
+            is_cancelled = active_tasks.get(task_id, {}).get('cancelled', False)
+        
+        if is_cancelled:
+            # Task was cancelled, update status accordingly
+            from ..database import SessionLocal
+            new_db = SessionLocal()
+            try:
+                db_task = new_db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
+                if db_task:
+                    db_task.status = TaskStatus.CANCELLED
+                    db_task.updated_at = datetime.utcnow()
+                    new_db.commit()
+                print(f"Task {task_id} marked as cancelled")
+            finally:
+                new_db.close()
+        else:
+            # Regular error handling
+            from ..database import SessionLocal
+            new_db = SessionLocal()
+            try:
+                db_task = new_db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
+                if db_task:
+                    db_task.status = TaskStatus.FAILED
+                    db_task.error_message = str(e)
+                    db_task.updated_at = datetime.utcnow()
+                    new_db.commit()
+                
+                print(f"Task {task_id} failed with error: {str(e)}")
+            finally:
+                new_db.close()
+    
+    finally:
+        # Remove task from active tasks
+        with cancellation_lock:
+            active_tasks.pop(task_id, None)

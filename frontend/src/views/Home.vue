@@ -93,7 +93,7 @@
 import Uploader from '../components/Uploader.vue'
 import ProgressBar from '../components/ProgressBar.vue'
 import VideoPlayer from '../components/VideoPlayer.vue'
-import { submitTask, getTaskStatus, uploadFile } from '../api/index.js'
+import { submitTask, getTaskStatus, uploadFile, cancelTask } from '../api/index.js'
 import logger from '../utils/logger';
 
 export default {
@@ -194,9 +194,48 @@ export default {
     },
     
     // Method to cancel the current task
-    cancelTask() {
-      this.addNotification('任务已取消', 'warning');
-      this.resetTaskState();
+    async cancelTask() {
+      if (!this.taskId) {
+        this.addNotification('当前无任务可取消', 'error');
+        this.resetTaskState();
+        return;
+      }
+      
+      try {
+        // Send cancel request to backend
+        await cancelTask(this.taskId);
+        this.addNotification('任务取消请求已发送', 'warning');
+        
+        // Update task status to show cancellation in progress
+        this.taskStatusMessage = '取消中...';
+        
+        // Stop polling and simulated progress
+        if (this.pollInterval) {
+          clearInterval(this.pollInterval);
+          this.pollInterval = null;
+        }
+        this.stopSimulatedProgress();
+        
+        // Forcefully reset task state
+        this.isSubmitting = false;
+        this.taskProgress = 0;
+        this.taskStatusMessage = '任务已取消';
+        
+        // Clear the task ID
+        this.taskId = null;
+      } catch (error) {
+        console.error('Failed to cancel task:', error);
+        this.addNotification('取消任务失败', 'error');
+        
+        // Still reset the state even if the API call fails
+        if (this.pollInterval) {
+          clearInterval(this.pollInterval);
+          this.pollInterval = null;
+        }
+        this.stopSimulatedProgress();
+        this.isSubmitting = false;
+        this.taskId = null;
+      }
     },
     
     // Method to close the modal
@@ -312,6 +351,16 @@ export default {
               
               this.resetTaskState();
               break;
+            case 'cancelled':
+              this.lastBackendProgress = 0;
+              this.taskProgress = 0;
+              this.taskStatusMessage = '任务已取消';
+              logger.info('Task cancelled');
+              this.stopSimulatedProgress(); // Stop simulated progress
+              clearInterval(this.pollInterval);
+              this.resetTaskState();
+              this.addNotification('任务已取消', 'warning');
+              break;
             case 'failed':
               this.lastBackendProgress = 0;
               this.taskProgress = 0;
@@ -390,6 +439,9 @@ export default {
         this.pollInterval = null
       }
       this.stopSimulatedProgress(); // Also stop simulated progress
+      this.taskId = null; // Clear task ID
+      this.taskProgress = 0;
+      this.taskStatusMessage = '';
     },
     async downloadResult() {
       logger.info('Download result button clicked');

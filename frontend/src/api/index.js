@@ -189,6 +189,13 @@ export async function retryTask(taskId) {
   })
 }
 
+// 取消任务
+export async function cancelTask(taskId) {
+  return request(`/tasks/${taskId}/cancel`, {
+    method: 'PUT'
+  })
+}
+
 // 删除任务
 export async function deleteTask(taskId) {
   return request(`/tasks/${taskId}`, {
