@@ -52,6 +52,9 @@ ENV/
 tmp/
 temp/
 
+# Ignore large model files
+backend/models/
+
 # Ignore system files
 .DS_Store
 Thumbs.db
