@@ -90,13 +90,17 @@ async def upload_file(file: UploadFile = File(...)):
     file_extension = file.filename.split(".")[-1]
     unique_filename = f"{uuid.uuid4().hex}.{file_extension}"
     
-    # Upload file using storage manager
-    file_url = storage_manager.upload_file(content, unique_filename, "uploads")
+    # Upload file using storage manager (now returns relative path)
+    relative_path = storage_manager.upload_file(content, unique_filename, "uploads")
+    
+    # Get full URL for frontend display
+    full_url = storage_manager.get_full_url(relative_path)
     
     return {
         "filename": unique_filename,
         "original_filename": file.filename,
         "file_size": len(content),
         "content_type": file.content_type,
-        "url": file_url
+        "url": full_url,
+        "relative_path": relative_path
     }

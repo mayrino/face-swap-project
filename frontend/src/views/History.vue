@@ -124,47 +124,21 @@ export default {
     async loadTasks() {
       this.loading = true
       try {
-        // In a real implementation, this would call the API
-        // For this example, we'll simulate data
-        await new Promise(resolve => setTimeout(resolve, 1000))
-        
-        // Mock data
-        this.tasks = [
-          {
-            id: 'task_123456789',
-            source_url: 'https://via.placeholder.com/100x100.png?text=S',
-            target_url: 'https://via.placeholder.com/100x100.png?text=T',
-            result_url: 'https://via.placeholder.com/200x150.png?text=Result',
-            status: 'completed',
-            created_at: new Date(Date.now() - 86400000).toISOString(), // Yesterday
-            updated_at: new Date(Date.now() - 43200000).toISOString()  // 12 hours ago
-          },
-          {
-            id: 'task_987654321',
-            source_url: 'https://via.placeholder.com/100x100.png?text=S',
-            target_url: 'https://via.placeholder.com/100x100.png?text=T',
-            result_url: null,
-            status: 'processing',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString()
-          },
-          {
-            id: 'task_456789123',
-            source_url: 'https://via.placeholder.com/100x100.png?text=S',
-            target_url: 'https://via.placeholder.com/100x100.png?text=T',
-            result_url: null,
-            status: 'failed',
-            error_message: '处理超时',
-            created_at: new Date(Date.now() - 172800000).toISOString(), // 2 days ago
-            updated_at: new Date(Date.now() - 172800000).toISOString()
-          }
-        ]
-        
-        // Set pagination info
-        this.totalPages = Math.ceil(this.tasks.length / this.pageSize)
+        const response = await getTaskList({
+          status: this.filterStatus,
+          page: this.currentPage,
+          limit: this.pageSize
+        });
+            
+        // The API returns a list of TaskResponse objects
+        this.tasks = response;
+            
+        // For now, assume totalPages based on current count since backend might not provide total count
+        // In a real implementation, the backend would return { tasks: [], total: number }
+        this.totalPages = this.tasks.length === this.pageSize ? this.currentPage + 1 : this.currentPage;
       } catch (error) {
         console.error('加载历史记录失败:', error)
-        alert('加载历史记录失败')
+        alert('加载历史记录失败: ' + (error.message || '未知错误'))
       } finally {
         this.loading = false
       }
@@ -179,7 +153,8 @@ export default {
         pending: '待处理',
         processing: '处理中',
         completed: '已完成',
-        failed: '失败'
+        failed: '失败',
+        cancelled: '已取消'
       }
       return statusMap[status] || status
     },
@@ -322,6 +297,12 @@ export default {
   background-color: #28a745;
   color: white;
 }
+
+.status.cancelled {
+  background-color: #16792d;
+  color: white;
+}
+
 
 .status.failed {
   background-color: #dc3545;

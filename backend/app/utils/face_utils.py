@@ -209,20 +209,22 @@ def detect_faces_comprehensive(image: np.ndarray, min_confidence: float = 0.5) -
     return False
 
 
-def detect_faces_for_validation(image: np.ndarray) -> bool:
+def detect_faces_for_validation(image: np.ndarray, use_insightface: bool = False) -> bool:
     """
-    Face detection using the same method as the actual face swap processing.
-    This mimics the detection method used in SimplifiedFaceSwap.detect_faces() 
-    to ensure validation consistency.
+    Strict face detection for validation.
+    If use_insightface is True, it attempts to use the primary engine's logic.
+    Otherwise, it uses comprehensive detection (dlib + cv2).
     
     Args:
         image: Input image as numpy array
+        use_insightface: Whether to use the advanced InsightFace analyser
         
     Returns:
         True if faces are detected, False otherwise
     """
-    # Use the same detection method as the actual processing
-    # which is detect_faces_cv2 (OpenCV Haar Cascade)
-    faces_detected = detect_faces_cv2(image)
-    
-    return len(faces_detected) > 0
+    if use_insightface:
+        # This will be handled in the task router by initializing a temporary FaceSwap instance
+        # if specific InsightFace check is requested.
+        pass
+        
+    return detect_faces_comprehensive(image)

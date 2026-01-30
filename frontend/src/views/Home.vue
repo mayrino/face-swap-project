@@ -69,21 +69,22 @@
             :progress="taskProgress" 
             :status-message="taskStatusMessage" 
           />
-          <button @click="cancelTask" class="cancel-btn">取消任务</button>
+          <button @click="cancelTask" :disabled="!taskId" class="cancel-btn">取消任务</button>
         </div>
       </div>
       
-      <!-- Notification Area - Positioned in the results area -->
-      <div class="notification-area" v-if="notifications.length > 0">
-        <div 
-          v-for="(notification, index) in notifications" 
-          :key="index" 
-          :class="['notification', notification.type]"
-          @click="removeNotification(index)"
-        >
-          <span class="notification-message">{{ notification.message }}</span>
-          <span class="notification-close">&times;</span>
-        </div>
+    </div>
+    
+    <!-- Notification Area - Positioned in the results area -->
+    <div class="notification-area" v-if="notifications.length > 0">
+      <div 
+        v-for="(notification, index) in notifications" 
+        :key="index" 
+        :class="['notification', notification.type]"
+        @click="removeNotification(index)"
+      >
+        <span class="notification-message">{{ notification.message }}</span>
+        <span class="notification-close">&times;</span>
       </div>
     </div>
   </div>
@@ -113,6 +114,7 @@ export default {
       taskStatusMessage: '',
       resultUrl: null,
       pollInterval: null,
+      sseSource: null, // For SSE connection
       simulatedProgressInterval: null, // For smooth visual progress
       lastBackendProgress: 0, // Track actual backend progress
       notifications: [],  // Array to store notifications
@@ -196,7 +198,7 @@ export default {
     // Method to cancel the current task
     async cancelTask() {
       if (!this.taskId) {
-        this.addNotification('当前无任务可取消', 'error');
+        this.addNotification('无任务可取消', 'error');
         this.resetTaskState();
         return;
       }
@@ -209,7 +211,8 @@ export default {
         // Update task status to show cancellation in progress
         this.taskStatusMessage = '取消中...';
         
-        // Stop polling and simulated progress
+        // Stop SSE and simulated progress
+        this.cleanupSSE();
         if (this.pollInterval) {
           clearInterval(this.pollInterval);
           this.pollInterval = null;
@@ -296,8 +299,8 @@ export default {
           const taskResponse = await submitTask(sourceUrl, targetUrl);
           this.taskId = taskResponse.id;
           
-          // Start polling for task status
-          this.startPollingTaskStatus();
+          // Start SSE connection for task status and progress
+          this.startSSEConnection();
         } catch (taskError) {
           logger.error('Failed to submit task:', taskError);
           this.addNotification(`任务提交失败: ${taskError.message}`, 'error');
@@ -309,6 +312,89 @@ export default {
         this.resetTaskState();
       }
     },
+    async startSSEConnection() {
+      if (!this.taskId) return;
+      
+      logger.info('Starting SSE connection for task:', this.taskId);
+      
+      // Close existing SSE connection if any
+      if (this.sseSource) {
+        this.sseSource.close();
+      }
+      
+      // Start simulated progress for smooth visual feedback
+      this.startSimulatedProgress();
+      
+      const API_BASE_URL = window.location.hostname === 'localhost' ? 'http://localhost:8000/api/v1' : '/api/v1';
+      this.sseSource = new EventSource(`${API_BASE_URL}/sse/${this.taskId}`);
+      
+      this.sseSource.onmessage = (event) => {
+        try {
+          const sseEvent = JSON.parse(event.data);
+          logger.info('Received SSE update:', sseEvent);
+          
+          // The structure from sse.py is { type: string, data: object, ... }
+          const data = sseEvent.data || {};
+          
+          if (data.status) {
+            this.taskStatusMessage = `状态: ${data.status}`;
+            if (data.message) {
+              this.taskStatusMessage = data.message;
+            }
+            
+            // Show status as notification if it's validation or a special note
+            if (data.status === 'validating' && data.message) {
+              this.addNotification(data.message, 'warning');
+            }
+          }
+          
+          if (data.progress !== undefined) {
+            this.lastBackendProgress = data.progress;
+          }
+          
+          if (data.status === 'completed') {
+            this.taskProgress = 100;
+            if (data.result_url) {
+              this.resultUrl = data.result_url;
+            }
+            logger.info('Task completed via SSE');
+            this.cleanupSSE();
+            this.resetTaskState();
+          } else if (data.status === 'failed' || data.status === 'error') {
+            this.taskProgress = 0;
+            this.taskStatusMessage = `失败: ${data.message || '未知错误'}`;
+            logger.error('Task failed via SSE:', data.message);
+            this.cleanupSSE();
+            this.resetTaskState();
+            this.addNotification(`任务失败: ${data.message || '未知错误'}`, 'error');
+          } else if (data.status === 'cancelled') {
+            this.taskProgress = 0;
+            this.taskStatusMessage = '任务已取消';
+            logger.info('Task cancelled via SSE');
+            this.cleanupSSE();
+            this.resetTaskState();
+            this.addNotification('任务已取消', 'warning');
+          }
+        } catch (error) {
+          logger.error('Error parsing SSE message:', error);
+        }
+      };
+      
+      this.sseSource.onerror = (error) => {
+        logger.error('SSE connection error:', error);
+        // Fallback to polling if SSE fails
+        this.cleanupSSE();
+        this.startPollingTaskStatus();
+      };
+    },
+    
+    cleanupSSE() {
+      if (this.sseSource) {
+        this.sseSource.close();
+        this.sseSource = null;
+      }
+    },
+    
     async startPollingTaskStatus() {
       logger.info('Starting to poll task status:', this.taskId);
       
@@ -433,6 +519,7 @@ export default {
     resetTaskState() {
       logger.info('Resetting task state');
       this.isSubmitting = false
+      this.cleanupSSE();
       if (this.pollInterval) {
         logger.info('Clearing poll interval');
         clearInterval(this.pollInterval)
@@ -441,6 +528,7 @@ export default {
       this.stopSimulatedProgress(); // Also stop simulated progress
       this.taskId = null; // Clear task ID
       this.taskProgress = 0;
+      this.lastBackendProgress = 0; // Reset backend progress for next run
       this.taskStatusMessage = '';
     },
     async downloadResult() {
@@ -517,6 +605,7 @@ export default {
     }
   },
   beforeUnmount() {
+    this.cleanupSSE();
     if (this.pollInterval) {
       clearInterval(this.pollInterval)
     }
@@ -748,5 +837,27 @@ export default {
 .nav-link.active {
   background-color: #007bff;
   color: white;
+}
+
+.cancel-btn {
+  margin-top: 15px;
+  padding: 8px 20px;
+  background-color: #dc3545;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.3s ease;
+}
+
+.cancel-btn:hover:not(:disabled) {
+  background-color: #c82333;
+}
+
+.cancel-btn:disabled {
+  background-color: #e9ecef;
+  color: #6c757d;
+  cursor: not-allowed;
+  border: 1px solid #dee2e6;
 }
 </style>

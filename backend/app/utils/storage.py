@@ -155,8 +155,33 @@ class StorageManager:
     
     def get_full_url(self, relative_path: str) -> str:
         """Convert relative path to full URL based on current environment settings"""
-        from ..core.config import settings
-        return f"{settings.BASE_URL}/{relative_path}"
+        if not relative_path:
+            return ""
+        if relative_path.startswith('http'):
+            return relative_path
+            
+        if self.storage_type == 'minio':
+            try:
+                # Generate a presigned URL for MinIO
+                return self.minio_client.presigned_get_object(
+                    settings.MINIO_BUCKET_NAME,
+                    relative_path
+                )
+            except Exception as e:
+                print(f"Error generating presigned URL: {e}")
+                return relative_path
+        
+        return f"{settings.BASE_URL}/{relative_path.lstrip('/')}"
+    
+    def get_relative_path(self, url: str) -> str:
+        """Extract relative path from a full URL by removing BASE_URL"""
+        if not url:
+            return ""
+        if url.startswith(settings.BASE_URL):
+            # Remove BASE_URL and the following slash if present
+            relative = url[len(settings.BASE_URL):]
+            return relative.lstrip('/')
+        return url
 
 
 # 创建全局存储实例

@@ -45,8 +45,9 @@ def create_app():
     app.mount("/results", StaticFiles(directory=str(results_path)), name="results")
     
     # 导入并注册路由
-    from .routers import upload, tasks
+    from .routers import upload, tasks, sse
     app.include_router(upload.router, prefix="/api/v1", tags=["upload"])
     app.include_router(tasks.router, prefix="/api/v1", tags=["tasks"])
+    app.include_router(sse.router, prefix="/api/v1", tags=["sse"])
     
     return app

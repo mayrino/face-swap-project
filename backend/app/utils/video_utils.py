@@ -36,17 +36,10 @@ def get_video_info(video_path: str) -> dict:
     }
 
 
-def extract_frames(video_path: str, output_dir: str, frame_interval: int = 1) -> List[str]:
+def extract_frames(video_path: str, output_dir: str, frame_interval: int = 1, cancellation_callback: callable = None) -> List[str]:
     """
-    Extract frames from video at specified intervals
-    
-    Args:
-        video_path: Path to the input video
-        output_dir: Directory to save extracted frames
-        frame_interval: Interval between frames to extract (1 = every frame, 2 = every 2nd frame, etc.)
-        
-    Returns:
-        List of paths to extracted frames
+    Extract frames from video at specified intervals.
+    Supports cancellation via callback.
     """
     os.makedirs(output_dir, exist_ok=True)
     
@@ -54,42 +47,40 @@ def extract_frames(video_path: str, output_dir: str, frame_interval: int = 1) ->
     if not cap.isOpened():
         raise ValueError(f"Cannot open video file: {video_path}")
     
-    # Get original FPS to calculate proper timing
-    original_fps = cap.get(cv2.CAP_PROP_FPS)
-    if original_fps <= 0:
-        original_fps = 30.0  # Default FPS if cannot read
-    
-    frame_number = 0
-    saved_frame_paths = []
-    
-    while True:
-        ret, frame = cap.read()
-        if not ret:
-            break
+    try:
+        # Get original FPS to calculate proper timing
+        original_fps = cap.get(cv2.CAP_PROP_FPS)
+        if original_fps <= 0:
+            original_fps = 30.0  # Default FPS if cannot read
         
-        if frame_number % frame_interval == 0:
-            frame_path = os.path.join(output_dir, f"frame_{frame_number:06d}.jpg")
-            cv2.imwrite(frame_path, frame)
-            saved_frame_paths.append(frame_path)
+        frame_number = 0
+        saved_frame_paths = []
         
-        frame_number += 1
-    
-    cap.release()
-    
-    return saved_frame_paths
+        while True:
+            # Check for cancellation
+            if cancellation_callback:
+                cancellation_callback()
+                
+            ret, frame = cap.read()
+            if not ret:
+                break
+            
+            if frame_number % frame_interval == 0:
+                frame_path = os.path.join(output_dir, f"frame_{frame_number:06d}.jpg")
+                cv2.imwrite(frame_path, frame)
+                saved_frame_paths.append(frame_path)
+            
+            frame_number += 1
+        
+        return saved_frame_paths
+    finally:
+        cap.release()
 
 
-def create_video_from_frames(frames_dir: str, output_path: str, fps: float = 30.0) -> str:
+def create_video_from_frames(frames_dir: str, output_path: str, fps: float = 30.0, cancellation_callback: callable = None) -> str:
     """
-    Create a video from a sequence of frames
-    
-    Args:
-        frames_dir: Directory containing frames (named in sequence)
-        output_path: Path to save the output video
-        fps: Frames per second for the output video
-        
-    Returns:
-        Path to the created video
+    Create a video from a sequence of frames.
+    Supports cancellation via callback.
     """
     # Get all frame files and sort them properly by numeric part of filename
     frame_files = [f for f in os.listdir(frames_dir) if f.endswith(('.jpg', '.jpeg', '.png'))]
@@ -156,6 +147,10 @@ def create_video_from_frames(frames_dir: str, output_path: str, fps: float = 30.
     
     # Write frames to video
     for frame_file in frame_files:
+        # Check for cancellation
+        if cancellation_callback:
+            cancellation_callback()
+            
         frame_path = os.path.join(frames_dir, frame_file)
         frame = cv2.imread(frame_path)
         if frame is not None:

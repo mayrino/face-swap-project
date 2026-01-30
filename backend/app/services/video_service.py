@@ -67,40 +67,29 @@ async def process_video_task(source_path: str, target_path: str, output_path: st
     return result_path
 
 
-def extract_frames(video_path: str, output_dir: str) -> list:
+def extract_frames(video_path: str, output_dir: str, cancellation_callback: callable = None) -> list:
     """
-    Extract frames from video
-    
-    Args:
-        video_path: Path to input video
-        output_dir: Directory to save extracted frames
-        
-    Returns:
-        List of paths to extracted frames
+    Extract frames from video with cancellation support
     """
     from ..utils.video_utils import extract_frames as extract_utility_frames
     # Use the utility function to extract frames
-    return extract_utility_frames(video_path, output_dir)
+    return extract_utility_frames(video_path, output_dir, cancellation_callback=cancellation_callback)
 
 
-def reconstruct_video(frames_dir: str, fps: int, output_path: str) -> str:
+def reconstruct_video(frames_dir: str, fps: int, output_path: str, cancellation_callback: callable = None) -> str:
     """
-    Reconstruct video from frames
-    
-    Args:
-        frames_dir: Directory containing frames
-        fps: Frames per second for output video
-        output_path: Path to save reconstructed video
-        
-    Returns:
-        Path to the output video
+    Reconstruct video from frames with cancellation support
     """
     from ..utils.video_utils import create_video_from_frames, create_video_from_frames_ffmpeg
     # Use the ffmpeg-based function for better codec support, fallback to OpenCV
     try:
+        # Check for cancellation before starting ffmpeg
+        if cancellation_callback:
+            cancellation_callback()
+            
         # Use the ffmpeg-based utility function to create video from frames
         return create_video_from_frames_ffmpeg(frames_dir, output_path, float(fps))
     except Exception as e:
         print(f"FFmpeg video creation failed: {e}, falling back to OpenCV method")
         # Fall back to the OpenCV-based function
-        return create_video_from_frames(frames_dir, output_path, float(fps))
+        return create_video_from_frames(frames_dir, output_path, float(fps), cancellation_callback=cancellation_callback)
