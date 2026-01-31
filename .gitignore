@@ -65,6 +65,11 @@ Thumbs.db
 /target/
 /public/
 
+# Ignore Vite build artifacts
+.vite/
+
+
+
 # Ignore logs
 *.log
 logs/
