@@ -137,6 +137,32 @@ class StorageManager:
                 return True
             return False
     
+    def file_exists(self, file_path: str) -> bool:
+        """检查文件是否存在"""
+        if not file_path:
+            return False
+        
+        if self.storage_type == 'minio':
+            try:
+                self.minio_client.stat_object(settings.MINIO_BUCKET_NAME, file_path)
+                return True
+            except S3Error:
+                return False
+        else:
+            # Determine the correct directory based on the file_path
+            if file_path.startswith('results/'):
+                actual_file_path = file_path[len('results/'):]
+                base_dir = settings.RESULT_DIR
+            elif file_path.startswith('uploads/'):
+                actual_file_path = file_path[len('uploads/'):]
+                base_dir = settings.UPLOAD_DIR
+            else:
+                actual_file_path = file_path
+                base_dir = settings.UPLOAD_DIR
+            
+            full_path = os.path.join(base_dir, actual_file_path)
+            return os.path.exists(full_path)
+    
     def _get_content_type(self, filename: str) -> str:
         """根据文件扩展名获取内容类型"""
         ext = os.path.splitext(filename)[1].lower()

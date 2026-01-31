@@ -1,15 +1,16 @@
-from fastapi import APIRouter, HTTPException, Depends
-from typing import List
-from uuid import uuid4
-from datetime import datetime
+from fastapi import APIRouter, HTTPException, Depends, Query
+from typing import List, Optional
+from uuid import uuid4, UUID
+from datetime import datetime, date
 import asyncio
 import cv2
 import numpy as np
 from urllib.parse import urlparse
 import threading
 import concurrent.futures
+import math
 
-from ..models.tasks import TaskCreateRequest, TaskResponse, Task, TaskStatus, TaskDB
+from ..models.tasks import TaskCreateRequest, TaskResponse, Task, TaskStatus, TaskDB, TaskListResponse, get_china_time
 from ..database import get_db, SessionLocal
 from ..services.video_service import process_video_task
 from ..utils.storage import storage_manager
@@ -17,7 +18,7 @@ from ..utils.face_utils import detect_faces_cv2, detect_faces_dlib, detect_faces
 from ..face_swap import FaceSwap
 import os
 from sqlalchemy.orm import Session
-from sqlalchemy import desc
+from sqlalchemy import desc, func
 
 # Global dictionary to track active asyncio tasks
 active_tasks = {}
@@ -27,6 +28,15 @@ cancellation_lock = threading.Lock()
 executor = concurrent.futures.ThreadPoolExecutor(max_workers=2)
 
 router = APIRouter()
+
+
+def validate_uuid(task_id: str) -> bool:
+    """Validate if the given string is a valid UUID format"""
+    try:
+        UUID(task_id)
+        return True
+    except ValueError:
+        return False
 
 
 def get_task_response_from_db(task_db: TaskDB) -> TaskResponse:
@@ -41,12 +51,20 @@ def get_task_response_from_db(task_db: TaskDB) -> TaskResponse:
     target_url = storage_manager.get_full_url(target_rel)
     result_url = storage_manager.get_full_url(result_rel)
     
+    # Handle thumbnail URLs
+    source_thumbnail_url = storage_manager.get_full_url(task_db.source_thumbnail_url) if task_db.source_thumbnail_url else None
+    target_thumbnail_url = storage_manager.get_full_url(task_db.target_thumbnail_url) if task_db.target_thumbnail_url else None
+    result_thumbnail_url = storage_manager.get_full_url(task_db.result_thumbnail_url) if task_db.result_thumbnail_url else None
+    
     return TaskResponse(
-        id=task_db.external_id,
+        id=str(task_db.external_id),
         source_url=source_url,
         target_url=target_url,
         result_url=result_url,
-        status=task_db.status,
+        source_thumbnail_url=source_thumbnail_url,
+        target_thumbnail_url=target_thumbnail_url,
+        result_thumbnail_url=result_thumbnail_url,
+        status=TaskStatus(task_db.status) if task_db.status else TaskStatus.PENDING,
         created_at=task_db.created_at,
         updated_at=task_db.updated_at,
         error_message=task_db.error_message
@@ -169,11 +187,31 @@ async def create_task(request: TaskCreateRequest, db: Session = Depends(get_db))
     await validate_face_containment(request.source_url, "source", task_id)
     await validate_face_containment(request.target_url, "target", task_id)
     
+    # Extract first frame for video target
+    target_thumbnail_url = None
+    target_path = urlparse(request.target_url).path
+    target_ext = target_path.lower().split('.')[-1]
+    is_video = target_ext in ['mp4', 'avi', 'mov', 'mpg', 'mpeg', 'wmv', 'flv', 'webm']
+    
+    if is_video:
+        try:
+            from ..utils.video_utils import extract_first_frame_from_bytes
+            target_rel_path = storage_manager.get_relative_path(request.target_url)
+            target_data = storage_manager.download_file(target_rel_path)
+            if target_data:
+                frame_bytes = extract_first_frame_from_bytes(target_data, target_ext)
+                if frame_bytes:
+                    thumbnail_filename = f"thumb_{task_id}_target.jpg"
+                    target_thumbnail_url = storage_manager.upload_file(frame_bytes, thumbnail_filename, "uploads")
+        except Exception as e:
+            print(f"Failed to extract target video thumbnail: {e}")
+    
     # Create database task object
     db_task = TaskDB(
         external_id=task_id,
         source_url=storage_manager.get_relative_path(request.source_url),
         target_url=storage_manager.get_relative_path(request.target_url),
+        target_thumbnail_url=target_thumbnail_url,
         status=TaskStatus.PENDING,
     )
     
@@ -202,13 +240,55 @@ async def get_task(task_id: str, db: Session = Depends(get_db)):
     return get_task_response_from_db(db_task)
 
 
-@router.get("/tasks/", response_model=List[TaskResponse])
-async def list_tasks(skip: int = 0, limit: int = 20, db: Session = Depends(get_db)):
+@router.get("/tasks/", response_model=TaskListResponse)
+async def list_tasks(
+    page: int = Query(1, ge=1, description="Page number"),
+    limit: int = Query(20, ge=1, le=100, description="Items per page"),
+    status: Optional[str] = Query(None, description="Filter by status"),
+    start_date: Optional[date] = Query(None, description="Filter by start date (inclusive)"),
+    end_date: Optional[date] = Query(None, description="Filter by end date (inclusive)"),
+    db: Session = Depends(get_db)
+):
     """
-    List all tasks
+    List all tasks with pagination and filtering
     """
-    db_tasks = db.query(TaskDB).order_by(desc(TaskDB.created_at)).offset(skip).limit(limit).all()
-    return [get_task_response_from_db(task) for task in db_tasks]
+    # Build base query
+    query = db.query(TaskDB)
+    
+    # Apply status filter
+    if status:
+        try:
+            status_enum = TaskStatus(status)
+            query = query.filter(TaskDB.status == status_enum)
+        except ValueError:
+            pass  # Invalid status, ignore filter
+    
+    # Apply date range filter
+    if start_date:
+        start_datetime = datetime.combine(start_date, datetime.min.time())
+        query = query.filter(TaskDB.created_at >= start_datetime)
+    if end_date:
+        end_datetime = datetime.combine(end_date, datetime.max.time())
+        query = query.filter(TaskDB.created_at <= end_datetime)
+    
+    # Get total count
+    total = query.count()
+    
+    # Calculate pagination
+    skip = (page - 1) * limit
+    total_pages = math.ceil(total / limit) if total > 0 else 1
+    
+    # Get paginated results
+    db_tasks = query.order_by(desc(TaskDB.created_at)).offset(skip).limit(limit).all()
+    tasks = [get_task_response_from_db(task) for task in db_tasks]
+    
+    return TaskListResponse(
+        tasks=tasks,
+        total=total,
+        page=page,
+        limit=limit,
+        total_pages=total_pages
+    )
 
 
 @router.put("/tasks/{task_id}/cancel", response_model=TaskResponse)
@@ -237,8 +317,131 @@ async def cancel_task(task_id: str, db: Session = Depends(get_db)):
         else:
             # Task might not be in active_tasks if it's not currently processing
             db_task.status = TaskStatus.CANCELLED
-            db_task.updated_at = datetime.utcnow()
+            db_task.updated_at = get_china_time()
             db.commit()
+    
+    return get_task_response_from_db(db_task)
+
+
+@router.post("/tasks/{task_id}/retry", response_model=TaskResponse)
+async def retry_task(task_id: str, db: Session = Depends(get_db)):
+    """
+    Retry a failed or cancelled task by re-processing the same task (not creating a new one)
+    """
+    # Validate UUID format first
+    if not validate_uuid(task_id):
+        raise HTTPException(status_code=404, detail=f"任务ID格式无效: {task_id[:8] if len(task_id) > 8 else task_id}")
+    
+    db_task = db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
+    if not db_task:
+        raise HTTPException(status_code=404, detail=f"任务不存在: {task_id[:8]}")
+    
+    # Only allow retry for failed or cancelled tasks
+    if db_task.status not in [TaskStatus.FAILED, TaskStatus.CANCELLED]:
+        raise HTTPException(status_code=400, detail="只有失败或已取消的任务才能重试")
+    
+    # Check if source file exists
+    if not db_task.source_url:
+        raise HTTPException(status_code=404, detail="任务的源文件路径为空")
+    source_exists = storage_manager.file_exists(db_task.source_url)
+    if not source_exists:
+        raise HTTPException(status_code=404, detail=f"源文件不存在: {db_task.source_url}")
+    
+    # Check if target file exists
+    if not db_task.target_url:
+        raise HTTPException(status_code=404, detail="任务的目标文件路径为空")
+    target_exists = storage_manager.file_exists(db_task.target_url)
+    if not target_exists:
+        raise HTTPException(status_code=404, detail=f"目标文件不存在: {db_task.target_url}")
+    
+    # Get original source and target URLs
+    source_url = storage_manager.get_full_url(db_task.source_url)
+    target_url = storage_manager.get_full_url(db_task.target_url)
+    
+    # Reset the task status and clear previous result/error
+    db_task.status = TaskStatus.PROCESSING
+    db_task.error_message = None
+    db_task.result_url = None
+    db_task.result_thumbnail_url = None
+    db_task.updated_at = get_china_time()
+    db.commit()
+    db.refresh(db_task)
+    
+    # Initialize the SSE state
+    from .sse import update_task_progress
+    await update_task_progress(task_id, {
+        "status": "processing",
+        "progress": 0,
+        "message": "正在重试任务..."
+    })
+    
+    # Create request object for processing
+    request = TaskCreateRequest(source_url=source_url, target_url=target_url)
+    
+    # Process the task in the background (using the same task_id)
+    task_obj = asyncio.create_task(process_task(task_id, request, db))
+    with cancellation_lock:
+        active_tasks[task_id] = {'task_object': task_obj, 'cancelled': False}
+    
+    return get_task_response_from_db(db_task)
+
+
+@router.post("/tasks/{task_id}/execute", response_model=TaskResponse)
+async def execute_task(task_id: str, db: Session = Depends(get_db)):
+    """
+    Execute a pending task - start processing it
+    """
+    # Validate UUID format first
+    if not validate_uuid(task_id):
+        raise HTTPException(status_code=404, detail=f"任务ID格式无效: {task_id[:8] if len(task_id) > 8 else task_id}")
+    
+    db_task = db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
+    if not db_task:
+        raise HTTPException(status_code=404, detail=f"任务不存在: {task_id[:8]}")
+    
+    # Only allow execute for pending tasks
+    if db_task.status != TaskStatus.PENDING:
+        raise HTTPException(status_code=400, detail="只有待处理状态的任务才能执行")
+    
+    # Check if source file exists
+    if not db_task.source_url:
+        raise HTTPException(status_code=404, detail="任务的源文件路径为空")
+    source_exists = storage_manager.file_exists(db_task.source_url)
+    if not source_exists:
+        raise HTTPException(status_code=404, detail=f"源文件不存在: {db_task.source_url}")
+    
+    # Check if target file exists
+    if not db_task.target_url:
+        raise HTTPException(status_code=404, detail="任务的目标文件路径为空")
+    target_exists = storage_manager.file_exists(db_task.target_url)
+    if not target_exists:
+        raise HTTPException(status_code=404, detail=f"目标文件不存在: {db_task.target_url}")
+    
+    # Get source and target URLs
+    source_url = storage_manager.get_full_url(db_task.source_url)
+    target_url = storage_manager.get_full_url(db_task.target_url)
+    
+    # Initialize the SSE state
+    from .sse import update_task_progress
+    await update_task_progress(task_id, {
+        "status": "processing",
+        "progress": 0,
+        "message": "Starting task execution..."
+    })
+    
+    # Create request object for processing
+    request = TaskCreateRequest(source_url=source_url, target_url=target_url)
+    
+    # Process the task in the background
+    task_obj = asyncio.create_task(process_task(task_id, request, db))
+    with cancellation_lock:
+        active_tasks[task_id] = {'task_object': task_obj, 'cancelled': False}
+    
+    # Update status to processing
+    db_task.status = TaskStatus.PROCESSING
+    db_task.updated_at = get_china_time()
+    db.commit()
+    db.refresh(db_task)
     
     return get_task_response_from_db(db_task)
 
@@ -253,7 +456,7 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
         db_task = db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
         if db_task:
             db_task.status = TaskStatus.PROCESSING
-            db_task.updated_at = datetime.utcnow()
+            db_task.updated_at = get_china_time()
             db.commit()
             
             # Update initial progress via SSE
@@ -280,7 +483,7 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
                     db_task = new_db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
                     if db_task:
                         db_task.status = TaskStatus.CANCELLED
-                        db_task.updated_at = datetime.utcnow()
+                        db_task.updated_at = get_china_time()
                         new_db.commit()
                 finally:
                     new_db.close()
@@ -289,7 +492,9 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
         # Import the synchronous function here to avoid circular imports
         from ..services.face_service import process_face_swap_sync
         # Run the intensive face swap operation in a separate thread
-        result_url = await asyncio.to_thread(process_face_swap_sync, request.source_url, request.target_url, task_id)
+        result_data = await asyncio.to_thread(process_face_swap_sync, request.source_url, request.target_url, task_id)
+        result_url = result_data.get("result_url")
+        result_thumbnail_url = result_data.get("result_thumbnail_url")
         
         # Check for cancellation after processing
         with cancellation_lock:
@@ -300,7 +505,7 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
                     db_task = new_db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
                     if db_task:
                         db_task.status = TaskStatus.CANCELLED
-                        db_task.updated_at = datetime.utcnow()
+                        db_task.updated_at = get_china_time()
                         new_db.commit()
                 finally:
                     new_db.close()
@@ -314,7 +519,8 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
             if db_task:
                 db_task.status = TaskStatus.COMPLETED
                 db_task.result_url = result_url
-                db_task.updated_at = datetime.utcnow()
+                db_task.result_thumbnail_url = result_thumbnail_url
+                db_task.updated_at = get_china_time()
                 new_db.commit()
             
             print(f"Task {task_id} completed successfully")
@@ -337,7 +543,7 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
             db_task = new_db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
             if db_task:
                 db_task.status = TaskStatus.CANCELLED
-                db_task.updated_at = datetime.utcnow()
+                db_task.updated_at = get_china_time()
                 new_db.commit()
             
             from .sse import update_task_progress
@@ -362,7 +568,7 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
                 else:
                     db_task.status = TaskStatus.FAILED
                     db_task.error_message = str(e)
-                db_task.updated_at = datetime.utcnow()
+                db_task.updated_at = get_china_time()
                 new_db.commit()
             
             from .sse import update_task_progress

@@ -1,10 +1,19 @@
 from pydantic import BaseModel
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from enum import Enum
 from typing import Optional
 from sqlalchemy import Column, Integer, String, DateTime, Enum as SQLEnum, Text
 from sqlalchemy.ext.declarative import declarative_base
 from ..database import Base as SQLAlchemyBase
+
+
+# UTC+8 timezone (Asia/Shanghai)
+CHINA_TZ = timezone(timedelta(hours=8))
+
+
+def get_china_time():
+    """Get current datetime in UTC+8 (China timezone)"""
+    return datetime.now(CHINA_TZ)
 
 
 class TaskStatus(str, Enum):
@@ -23,9 +32,12 @@ class TaskDB(SQLAlchemyBase):
     source_url = Column(String)
     target_url = Column(String)
     result_url = Column(String, nullable=True)
-    status = Column(SQLEnum(TaskStatus), default=TaskStatus.PENDING)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    source_thumbnail_url = Column(String, nullable=True)  # Thumbnail for video source
+    target_thumbnail_url = Column(String, nullable=True)  # First frame for video target
+    result_thumbnail_url = Column(String, nullable=True)  # First frame for video result
+    status = Column(String(50), default=TaskStatus.PENDING.value)
+    created_at = Column(DateTime(timezone=True), default=get_china_time)
+    updated_at = Column(DateTime(timezone=True), default=get_china_time, onupdate=get_china_time)
     error_message = Column(Text, nullable=True)
 
 
@@ -50,7 +62,18 @@ class TaskResponse(BaseModel):
     source_url: str
     target_url: str
     result_url: Optional[str] = None
+    source_thumbnail_url: Optional[str] = None  # Thumbnail for video source
+    target_thumbnail_url: Optional[str] = None  # First frame for video target
+    result_thumbnail_url: Optional[str] = None  # First frame for video result
     status: TaskStatus
     created_at: datetime
     updated_at: datetime
     error_message: Optional[str] = None
+
+
+class TaskListResponse(BaseModel):
+    tasks: list[TaskResponse]
+    total: int
+    page: int
+    limit: int
+    total_pages: int

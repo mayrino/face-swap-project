@@ -1,7 +1,72 @@
 import cv2
 import numpy as np
-from typing import Tuple, List
+from typing import Tuple, List, Optional
 import os
+
+
+def extract_first_frame(video_path: str, output_path: str = None) -> Optional[bytes]:
+    """
+    Extract the first frame from a video file.
+    
+    Args:
+        video_path: Path to the video file
+        output_path: Optional path to save the frame as an image file
+        
+    Returns:
+        The first frame as JPEG bytes, or None if extraction fails
+    """
+    cap = cv2.VideoCapture(video_path)
+    
+    if not cap.isOpened():
+        print(f"Cannot open video file: {video_path}")
+        return None
+    
+    ret, frame = cap.read()
+    cap.release()
+    
+    if not ret or frame is None:
+        print(f"Cannot read first frame from: {video_path}")
+        return None
+    
+    # Encode frame as JPEG
+    _, encoded = cv2.imencode('.jpg', frame)
+    if encoded is None:
+        return None
+    
+    frame_bytes = encoded.tobytes()
+    
+    # Optionally save to file
+    if output_path:
+        with open(output_path, 'wb') as f:
+            f.write(frame_bytes)
+    
+    return frame_bytes
+
+
+def extract_first_frame_from_bytes(video_data: bytes, video_ext: str = 'mp4') -> Optional[bytes]:
+    """
+    Extract the first frame from video data (bytes).
+    
+    Args:
+        video_data: Video file content as bytes
+        video_ext: Video file extension
+        
+    Returns:
+        The first frame as JPEG bytes, or None if extraction fails
+    """
+    import tempfile
+    
+    # Write video data to temporary file
+    with tempfile.NamedTemporaryFile(delete=False, suffix=f'.{video_ext}') as temp_file:
+        temp_file.write(video_data)
+        temp_path = temp_file.name
+    
+    try:
+        frame_bytes = extract_first_frame(temp_path)
+        return frame_bytes
+    finally:
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
 
 
 def get_video_info(video_path: str) -> dict:

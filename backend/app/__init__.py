@@ -48,6 +48,7 @@ def create_app():
     from .routers import upload, tasks, sse
     app.include_router(upload.router, prefix="/api/v1", tags=["upload"])
     app.include_router(tasks.router, prefix="/api/v1", tags=["tasks"])
-    app.include_router(sse.router, prefix="/api/v1", tags=["sse"])
+    # SSE router without /api/v1 prefix - frontend calls /sse/history directly
+    app.include_router(sse.router, tags=["sse"])
     
     return app

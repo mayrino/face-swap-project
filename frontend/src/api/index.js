@@ -153,6 +153,12 @@ export async function getTaskList(params = {}) {
   if (params.limit) {
     queryString += `limit=${params.limit}&`
   }
+  if (params.start_date) {
+    queryString += `start_date=${params.start_date}&`
+  }
+  if (params.end_date) {
+    queryString += `end_date=${params.end_date}&`
+  }
   
   // 移除最后的 &
   queryString = queryString ? '?' + queryString.slice(0, -1) : ''
@@ -185,6 +191,13 @@ export async function getTaskStatus(taskId) {
 // 重新提交失败的任务
 export async function retryTask(taskId) {
   return request(`/tasks/${taskId}/retry`, {
+    method: 'POST'
+  })
+}
+
+// 执行待处理的任务
+export async function executeTask(taskId) {
+  return request(`/tasks/${taskId}/execute`, {
     method: 'POST'
   })
 }

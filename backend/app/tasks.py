@@ -2,7 +2,7 @@ from celery import Celery
 from .core.config import settings
 from .services.face_service import process_face_swap_sync
 from .database import SessionLocal
-from .models.tasks import TaskDB, TaskStatus
+from .models.tasks import TaskDB, TaskStatus, get_china_time
 from sqlalchemy.orm import Session
 from datetime import datetime
 from typing import Optional
@@ -34,7 +34,7 @@ def process_face_swap_task(task_id: str, source_url: str, target_url: str) -> Op
         task = db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
         if task:
             task.status = TaskStatus.PROCESSING
-            task.updated_at = datetime.utcnow()
+            task.updated_at = get_china_time()
             db.commit()
         
         # Process the face swap
@@ -44,7 +44,7 @@ def process_face_swap_task(task_id: str, source_url: str, target_url: str) -> Op
         if task:
             task.status = TaskStatus.COMPLETED
             task.result_url = result_url
-            task.updated_at = datetime.utcnow()
+            task.updated_at = get_china_time()
             db.commit()
         
         return result_url
@@ -54,7 +54,7 @@ def process_face_swap_task(task_id: str, source_url: str, target_url: str) -> Op
         if task:
             task.status = TaskStatus.FAILED
             task.error_message = str(e)
-            task.updated_at = datetime.utcnow()
+            task.updated_at = get_china_time()
             db.commit()
         
         raise e

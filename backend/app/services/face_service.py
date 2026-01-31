@@ -12,7 +12,7 @@ from .video_service import extract_frames, reconstruct_video
 import threading
 
 
-def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None, db_session: Session = None) -> str:
+def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None, db_session: Session = None) -> dict:
     """
     Synchronous face swap operation supporting both images and videos
     
@@ -23,7 +23,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
         db_session: Database session
         
     Returns:
-        URL to the result image/video
+        Dictionary with result_url and optionally result_thumbnail_url
     """
     print(f"Processing face swap: {source_url} -> {target_url}")
     
@@ -234,6 +234,17 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
                     result_filename_final = os.path.basename(final_result_path)
                     result_url = storage_manager.upload_file(result_bytes, result_filename_final, "results")
                     
+                    # Extract first frame from result video as thumbnail
+                    result_thumbnail_url = None
+                    try:
+                        from ..utils.video_utils import extract_first_frame
+                        frame_bytes = extract_first_frame(final_result_path)
+                        if frame_bytes:
+                            thumbnail_filename = f"thumb_result_{abs(hash(source_url + target_url)) % 1000000}.jpg"
+                            result_thumbnail_url = storage_manager.upload_file(frame_bytes, thumbnail_filename, "results")
+                    except Exception as e:
+                        print(f"Failed to extract result video thumbnail: {e}")
+                    
             finally:
                 # Clean up temporary files
                 if os.path.exists(temp_target_path):
@@ -246,7 +257,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
                 if 'original_audio_path' in locals() and original_audio_path and os.path.exists(original_audio_path):
                     os.unlink(original_audio_path)
             
-            return result_url
+            return {"result_url": result_url, "result_thumbnail_url": result_thumbnail_url}
         else:
             # Process image target
             print("Processing image target...")
@@ -296,7 +307,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
             result_filename = f"result_{abs(hash(source_url + target_url)) % 1000000}.jpg"
             result_url = storage_manager.upload_file(result_bytes, result_filename, "results")
             
-            return result_url
+            return {"result_url": result_url, "result_thumbnail_url": None}
     finally:
         # The thread itself should clean up its entry in active_tasks if it's the last one
         # to ensure the cancellation flag stays as long as the thread is alive
@@ -307,7 +318,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
                 active_tasks.pop(task_id, None)
 
 
-async def process_face_swap(source_url: str, target_url: str, task_id: str = None) -> str:
+async def process_face_swap(source_url: str, target_url: str, task_id: str = None) -> dict:
     """
     Process face swap operation
     
@@ -317,15 +328,15 @@ async def process_face_swap(source_url: str, target_url: str, task_id: str = Non
         task_id: ID of the task for cancellation checking
         
     Returns:
-        URL to the result image/video
+        Dictionary with result_url and optionally result_thumbnail_url
     """
     # Note: This function would typically receive db_session from the caller
     # For this implementation, we're focusing on the core face swap logic
     print(f"Processing face swap: {source_url} -> {target_url}")
     
     # Call the synchronous function which handles both image and video targets
-    result_url = process_face_swap_sync(source_url, target_url, task_id, None)
-    return result_url
+    result_data = process_face_swap_sync(source_url, target_url, task_id, None)
+    return result_data
 
 
 def validate_media_file(file_path: str) -> bool:
