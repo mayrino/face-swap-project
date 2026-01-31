@@ -1,4 +1,5 @@
-from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi import APIRouter, HTTPException, Depends, Query, Request
+from ..core.i18n import _
 from typing import List, Optional
 from uuid import uuid4, UUID
 from datetime import datetime, date
@@ -84,7 +85,7 @@ async def validate_face_containment(file_url: str, file_type: str, task_id: str 
     if task_id:
         await update_task_progress(task_id, {
             "status": "validating",
-            "message": f"Rigorous validation of {file_type} file...",
+            "message": _('validating_files'),
             "progress": 5 if file_type == "source" else 10
         })
 
@@ -93,7 +94,7 @@ async def validate_face_containment(file_url: str, file_type: str, task_id: str 
     file_data = storage_manager.download_file(file_path)
     
     if not file_data:
-        error_msg = f"Could not download {file_type} file"
+        error_msg = _('download_failed', error=f"{'source' if file_type == 'source' else 'target'} file")
         if task_id: await update_task_progress(task_id, {"status": "failed", "message": error_msg})
         raise HTTPException(status_code=400, detail=error_msg)
     
@@ -109,7 +110,7 @@ async def validate_face_containment(file_url: str, file_type: str, task_id: str 
         nparr = np.frombuffer(file_data, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         if img is None:
-            raise HTTPException(status_code=400, detail=f"Could not decode {file_type} image")
+            raise HTTPException(status_code=400, detail=_('face_detection_error'))
         
         # Priority 1: Use InsightFace Analyser if loaded
         has_faces = False
@@ -123,7 +124,8 @@ async def validate_face_containment(file_url: str, file_type: str, task_id: str 
             detection_method = "Comprehensive (CV2/Dlib)"
             
         if not has_faces:
-            error_msg = f"No faces detected in {file_type} image using {detection_method}. Please upload a clear image containing a face."
+            error_key = 'no_faces_source' if file_type == 'source' else 'no_faces_target'
+            error_msg = _(error_key)
             if task_id:
                 await update_task_progress(task_id, {"status": "failed", "message": error_msg})
             raise HTTPException(status_code=400, detail=error_msg)
@@ -141,7 +143,7 @@ async def validate_face_containment(file_url: str, file_type: str, task_id: str 
             os.unlink(temp_path)
             
             if not ret:
-                raise HTTPException(status_code=400, detail=f"Could not read {file_type} video")
+                raise HTTPException(status_code=400, detail=_('unsupported_format'))
             
             # Check first frame with InsightFace
             has_faces = False
@@ -152,17 +154,17 @@ async def validate_face_containment(file_url: str, file_type: str, task_id: str 
                 has_faces = detect_faces_for_validation(frame)
                 
             if not has_faces:
-                warning_msg = f"Warning: {detection_method if engine.analyser else 'InsightFace'} could not detect a face in the first frame of {file_type} video. We will proceed, but accuracy may be low."
+                warning_msg = _('video_no_faces_warning')
                 if task_id:
                     await update_task_progress(task_id, {"status": "validating", "message": warning_msg})
         except Exception as e:
             if os.path.exists(temp_path): os.unlink(temp_path)
-            raise HTTPException(status_code=400, detail=f"Error validating {file_type} video: {str(e)}")
+            raise HTTPException(status_code=400, detail=_('task_failed', error=str(e)))
     
     if task_id:
         await update_task_progress(task_id, {
             "status": "validating",
-            "message": f"{file_type.capitalize()} verified with {detection_method if is_image and engine.analyser else 'Rigorous check'}.",
+            "message": _('validating_files'),
             "progress": 10 if file_type == "source" else 15
         })
 
@@ -180,7 +182,7 @@ async def create_task(request: TaskCreateRequest, db: Session = Depends(get_db))
     await update_task_progress(task_id, {
         "status": "pending",
         "progress": 0,
-        "message": "Task received, starting validation..."
+        "message": _('starting_swap')
     })
 
     # Validate files with SSE reporting
@@ -235,7 +237,7 @@ async def get_task(task_id: str, db: Session = Depends(get_db)):
     """
     db_task = db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
     if not db_task:
-        raise HTTPException(status_code=404, detail="Task not found")
+        raise HTTPException(status_code=404, detail="任务未找到")
     
     return get_task_response_from_db(db_task)
 
@@ -298,7 +300,7 @@ async def cancel_task(task_id: str, db: Session = Depends(get_db)):
     """
     db_task = db.query(TaskDB).filter(TaskDB.external_id == task_id).first()
     if not db_task:
-        raise HTTPException(status_code=404, detail="Task not found")
+        raise HTTPException(status_code=404, detail="任务未找到")
     
     # Check if task is already completed, failed, or cancelled
     if db_task.status in [TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED]:
@@ -372,7 +374,7 @@ async def retry_task(task_id: str, db: Session = Depends(get_db)):
     await update_task_progress(task_id, {
         "status": "processing",
         "progress": 0,
-        "message": "正在重试任务..."
+        "message": _('starting_swap')
     })
     
     # Create request object for processing
@@ -426,7 +428,7 @@ async def execute_task(task_id: str, db: Session = Depends(get_db)):
     await update_task_progress(task_id, {
         "status": "processing",
         "progress": 0,
-        "message": "Starting task execution..."
+        "message": _('starting_swap')
     })
     
     # Create request object for processing
@@ -464,7 +466,7 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
             await update_task_progress(task_id, {
                 "status": "processing",
                 "progress": 5,
-                "message": "Preparing task..."
+                "message": _('starting_swap')
             })
         
         # The cancellation flag is already initialized in create_task.
@@ -530,7 +532,7 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
             await update_task_progress(task_id, {
                 "status": "completed",
                 "progress": 100,
-                "message": "Task completed successfully",
+                "message": _('task_completed'),
                 "result_url": storage_manager.get_full_url(result_url)
             })
         finally:
@@ -550,7 +552,7 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
             await update_task_progress(task_id, {
                 "status": "cancelled",
                 "progress": 0,
-                "message": "Task was cancelled"
+                "message": _('task_cancelled')
             })
         finally:
             new_db.close()
@@ -575,7 +577,7 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
             await update_task_progress(task_id, {
                 "status": "cancelled" if is_cancelled else "failed",
                 "progress": 0,
-                "message": f"Task failed: {str(e)}"
+                "message": _('task_cancelled') if is_cancelled else _('task_failed', error=str(e))
             })
         finally:
             new_db.close()

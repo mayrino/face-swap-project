@@ -1,5 +1,6 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from .core.config import settings
+from .core.i18n import set_language
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 import os
@@ -12,6 +13,14 @@ def create_app():
         version=settings.VERSION,
         description=settings.DESCRIPTION
     )
+    
+    # Add i18n middleware
+    @app.middleware("http")
+    async def i18n_middleware(request: Request, call_next):
+        accept_language = request.headers.get("accept-language", "en")
+        set_language(accept_language)
+        response = await call_next(request)
+        return response
     
     # Add CORS middleware
     app.add_middleware(

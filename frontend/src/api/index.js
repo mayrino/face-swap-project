@@ -10,6 +10,7 @@ async function request(url, options = {}) {
   const config = {
     headers: {
       'Content-Type': 'application/json',
+      'Accept-Language': localStorage.getItem('language') || navigator.language,
       ...options.headers
     },
     ...options
@@ -28,7 +29,7 @@ async function request(url, options = {}) {
       logger.error('API Request Failed:', `${API_BASE_URL}${url}`, response.status);
       
       // Try to get error details from response
-      let errorMessage = `HTTP error! status: ${response.status}`;
+      let errorMessage = `HTTP 错误！状态码: ${response.status}`;
       try {
         const errorData = await response.json();
         if (errorData.detail) {
@@ -67,6 +68,9 @@ export async function uploadFile(file) {
   try {
     const response = await fetch(`${API_BASE_URL}/upload/`, {
       method: 'POST',
+      headers: {
+        'Accept-Language': localStorage.getItem('language') || navigator.language,
+      },
       body: formData
     });
 
@@ -74,7 +78,7 @@ export async function uploadFile(file) {
       logger.error('Upload failed:', response.status);
       
       // Try to get error details from response
-      let errorMessage = `HTTP error! status: ${response.status}`;
+      let errorMessage = `HTTP 错误！状态码: ${response.status}`;
       try {
         const errorData = await response.json();
         if (errorData.detail) {

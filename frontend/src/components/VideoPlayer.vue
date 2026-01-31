@@ -17,7 +17,7 @@
       class="video-element"
     ></video>
     <div v-else class="placeholder">
-      <p>暂无视频源</p>
+      <p>{{ $t('videoplayer.noSource') }}</p>
     </div>
     
     <div v-if="showControls" class="player-controls">

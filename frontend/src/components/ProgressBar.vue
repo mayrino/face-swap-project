@@ -11,9 +11,9 @@
     </div>
     <div class="progress-status">
       <span v-if="statusMessage">{{ statusMessage }}</span>
-      <span v-else-if="progress === 0">等待处理</span>
-      <span v-else-if="progress < 100">处理中...</span>
-      <span v-else>完成!</span>
+      <span v-else-if="progress === 0">{{ $t('progressbar.waiting') }}</span>
+      <span v-else-if="progress < 100">{{ $t('progressbar.processing') }}</span>
+      <span v-else>{{ $t('progressbar.completed') }}</span>
     </div>
   </div>
 </template>

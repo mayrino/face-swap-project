@@ -1,4 +1,4 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import APIRouter, UploadFile, File, HTTPException, Request
 from typing import Dict
 import uuid
 import cv2
@@ -10,6 +10,7 @@ from ..utils.storage import storage_manager
 from ..utils.face_utils import detect_faces_cv2, detect_faces_dlib, detect_faces_comprehensive, detect_faces_for_validation
 from ..utils.video_utils import get_video_info
 from ..face_swap import FaceSwap
+from ..core.i18n import _
 import os
 
 router = APIRouter()
@@ -23,7 +24,7 @@ async def upload_file(file: UploadFile = File(...)):
     # Validate file type
     allowed_types = ["image/jpeg", "image/jpg", "image/png", "video/mp4", "video/avi", "video/mov", "video/mpeg"]
     if file.content_type not in allowed_types:
-        raise HTTPException(status_code=400, detail="Unsupported file type")
+        raise HTTPException(status_code=400, detail=_('invalid_file_type'))
     
     # Read file content
     content = await file.read()
@@ -40,11 +41,11 @@ async def upload_file(file: UploadFile = File(...)):
             
             # Check if any faces were detected
             if not has_faces:
-                raise HTTPException(status_code=400, detail="No faces detected in the uploaded image. Please upload an image containing a face.")
+                raise HTTPException(status_code=400, detail=_('no_faces_source'))
             else:
                 print(f"Faces detected in image using comprehensive detection")
         else:
-            raise HTTPException(status_code=400, detail="Could not decode the uploaded image.")
+            raise HTTPException(status_code=400, detail=_('face_detection_error'))
     
     # For video files, we'll just check if they can be opened
     elif file.content_type.startswith('video/'):
@@ -62,7 +63,7 @@ async def upload_file(file: UploadFile = File(...)):
             if duration > 15:
                 os.unlink(temp_path)
                 raise HTTPException(status_code=400, 
-                                  detail=f"Video duration ({duration:.2f}s) exceeds the maximum allowed length of 15 seconds. Please use video editing software to split long videos into 15-second segments.")
+                                  detail=_('video_too_long'))
             
             cap = cv2.VideoCapture(temp_path)
             ret, frame = cap.read()
@@ -70,7 +71,7 @@ async def upload_file(file: UploadFile = File(...)):
             
             if not ret:
                 os.unlink(temp_path)
-                raise HTTPException(status_code=400, detail="Could not read frames from the uploaded video.")
+                raise HTTPException(status_code=400, detail=_('unsupported_format'))
             
             # Use validation-specific face detection for consistency with actual processing
             has_faces = detect_faces_for_validation(frame)
@@ -84,7 +85,7 @@ async def upload_file(file: UploadFile = File(...)):
             os.unlink(temp_path)
         except Exception as e:
             os.unlink(temp_path)
-            raise HTTPException(status_code=400, detail=f"Error processing video file: {str(e)}")
+            raise HTTPException(status_code=400, detail=_('task_failed', error=str(e)))
     
     # Generate unique filename
     file_extension = file.filename.split(".")[-1]

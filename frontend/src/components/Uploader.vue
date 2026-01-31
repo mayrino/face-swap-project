@@ -2,7 +2,7 @@
   <div class="uploader">
     <div class="upload-area" @dragover="handleDragOver" @drop="handleDrop" @dragleave="handleDragLeave">
       <div class="upload-content">
-        <p>拖拽文件到此处或点击上传</p>
+        <p>{{ $t('uploader.dragDrop') }}</p>
         <input 
           type="file" 
           ref="fileInput" 
@@ -10,7 +10,7 @@
           style="display: none" 
           :accept="accept"
         />
-        <button @click="$refs.fileInput.click()" class="upload-btn">选择文件</button>
+        <button @click="$refs.fileInput.click()" class="upload-btn">{{ $t('uploader.selectFile') }}</button>
       </div>
     </div>
     
@@ -26,7 +26,7 @@
     </div>
     
     <div v-if="selectedFile" class="file-preview">
-      <h3>已选择文件</h3>
+      <h3>{{ $t('uploader.selectedFile') }}</h3>
       <p>{{ selectedFile.name }} ({{ formatFileSize(selectedFile.size) }})</p>
       <div v-if="isImage" class="image-preview">
         <img :src="previewUrl" :alt="selectedFile.name" />
@@ -140,7 +140,7 @@ export default {
       
       if (!isValidType) {
         logger.warn('Invalid file type:', file.type);
-        this.showNotification('不支持的文件类型', 'error');
+        this.showNotification(this.$t('uploader.invalidType'), 'error');
         return
       }
       
@@ -150,7 +150,7 @@ export default {
           const duration = await this.getVideoDuration(file);
           if (duration > 15) {
             logger.warn(`Video duration ${duration}s exceeds 15s limit`);
-            this.showNotification(`视频时长 (${duration.toFixed(2)}秒) 超过了15秒的最大限制。请使用视频编辑软件将长视频剪辑成15秒的片段。`, 'error');
+            this.showNotification(this.$t('uploader.videoTooLong', { duration: duration.toFixed(2) }), 'error');
             // Reset the file input to allow selecting the same file again
             if (this.$refs.fileInput) {
               this.$refs.fileInput.value = '';
@@ -159,7 +159,7 @@ export default {
           }
         } catch (error) {
           logger.error('Error getting video duration:', error);
-          this.showNotification('无法读取视频时长信息，请确认视频文件有效', 'error');
+          this.showNotification(this.$t('uploader.noDuration'), 'error');
           // Reset the file input to allow selecting the same file again
           if (this.$refs.fileInput) {
             this.$refs.fileInput.value = '';
@@ -190,7 +190,7 @@ export default {
         video.onerror = () => {
           window.URL.revokeObjectURL(video.src);
           logger.error('Error loading video metadata');
-          reject(new Error('Could not get video duration'));
+          reject(new Error('无法获取视频时长'));
         };
         
         video.src = URL.createObjectURL(file);

@@ -1,32 +1,32 @@
 <template>
   <div class="history">
     <nav class="navigation">
-      <router-link to="/" class="nav-link" active-class="active">首页</router-link>
-      <router-link to="/history" class="nav-link" active-class="active">历史记录</router-link>
-      <router-link to="/settings" class="nav-link" active-class="active">设置</router-link>
+      <router-link to="/" class="nav-link" active-class="active">{{ $t('common.home') }}</router-link>
+      <router-link to="/history" class="nav-link" active-class="active">{{ $t('common.history') }}</router-link>
+      <router-link to="/settings" class="nav-link" active-class="active">{{ $t('common.settings') }}</router-link>
     </nav>
     
-    <h2>历史记录</h2>
-    <p>查看您的换脸历史记录</p>
+    <h2>{{ $t('history.title') }}</h2>
+    <p>{{ $t('history.subtitle') }}</p>
     
     <div class="filters">
       <select v-model="filterStatus" @change="applyFilters">
-        <option value="">全部状态</option>
-        <option value="pending">待处理</option>
-        <option value="processing">处理中</option>
-        <option value="completed">已完成</option>
-        <option value="failed">失败</option>
-        <option value="cancelled">已取消</option>
+        <option value="">{{ $t('history.filters.all') }}</option>
+        <option value="pending">{{ $t('history.filters.pending') }}</option>
+        <option value="processing">{{ $t('history.filters.processing') }}</option>
+        <option value="completed">{{ $t('history.filters.completed') }}</option>
+        <option value="failed">{{ $t('history.filters.failed') }}</option>
+        <option value="cancelled">{{ $t('history.filters.cancelled') }}</option>
       </select>
       
       <div class="date-range">
-        <label>从:</label>
+        <label>{{ $t('history.filters.from') }}</label>
         <input 
           type="date" 
           v-model="filterStartDate" 
           @change="applyFilters"
         />
-        <label>到:</label>
+        <label>{{ $t('history.filters.to') }}</label>
         <input 
           type="date" 
           v-model="filterEndDate" 
@@ -35,10 +35,10 @@
       </div>
     </div>
     
-    <div v-if="loading" class="loading">加载中...</div>
+    <div v-if="loading" class="loading">{{ $t('history.loading') }}</div>
     
     <div v-else-if="tasks.length === 0" class="no-tasks">
-      暂无历史记录
+      {{ $t('history.noHistory') }}
     </div>
     
     <div v-else class="task-list">
@@ -55,25 +55,25 @@
         <div class="task-info">
           <div class="task-thumbnails">
             <div class="thumbnail-container" @mouseenter="showPreview($event, task.source_url)" @mouseleave="hidePreview">
-              <img :src="task.source_url" alt="Source" class="thumbnail source" />
+              <img :src="task.source_url" :alt="$t('history.previewAlt')" class="thumbnail source" />
             </div>
             <span class="arrow">→</span>
             <div class="thumbnail-container" @mouseenter="showPreview($event, getTargetDisplayUrl(task), task.target_url)" @mouseleave="hidePreview">
-              <img :src="getTargetDisplayUrl(task)" alt="Target" class="thumbnail target" />
+              <img :src="getTargetDisplayUrl(task)" :alt="$t('history.previewAlt')" class="thumbnail target" />
             </div>
             <template v-if="task.status === 'completed' && task.result_url">
               <span class="arrow">=</span>
               <div class="thumbnail-container" @mouseenter="showPreview($event, getResultDisplayUrl(task), task.result_url)" @mouseleave="hidePreview">
-                <img :src="getResultDisplayUrl(task)" alt="Result" class="thumbnail result" />
+                <img :src="getResultDisplayUrl(task)" :alt="$t('history.previewAlt')" class="thumbnail result" />
               </div>
             </template>
           </div>
           <div class="task-details">
-            <h4>任务 #{{ task.id.substring(0, 8) }}</h4>
-            <p>状态: <span class="status" :class="task.status">{{ getStatusText(task.status) }}</span></p>
-            <p>创建时间: {{ formatDate(task.created_at) }}</p>
-            <p v-if="task.updated_at !== task.created_at">更新时间: {{ formatDate(task.updated_at) }}</p>
-            <p v-if="task.error_message" class="error-message">错误: {{ task.error_message }}</p>
+            <h4>{{ $t('history.taskID') }}{{ task.id.substring(0, 8) }}</h4>
+            <p>{{ $t('common.status', { status: '' }) }} <span class="status" :class="task.status">{{ getStatusText(task.status) }}</span></p>
+            <p>{{ $t('history.createdAt') }} {{ formatDate(task.created_at) }}</p>
+            <p v-if="task.updated_at !== task.created_at">{{ $t('history.updatedAt') }} {{ formatDate(task.updated_at) }}</p>
+            <p v-if="task.error_message" class="error-message">{{ $t('history.errorMessage', { error: task.error_message }) }}</p>
           </div>
         </div>
         
@@ -84,21 +84,21 @@
             class="execute-btn"
             :disabled="executingTasks[task.id]"
           >
-            {{ executingTasks[task.id] ? '执行中...' : '执行' }}
+            {{ executingTasks[task.id] ? $t('history.actions.executing') : $t('history.actions.execute') }}
           </button>
           <button 
             v-if="task.status === 'completed'" 
             @click="viewResult(task)" 
             class="view-result-btn"
           >
-            查看结果
+            {{ $t('history.actions.viewResult') }}
           </button>
           <button 
             v-if="task.status === 'completed'" 
             @click="downloadResult(task)" 
             class="download-btn"
           >
-            下载
+            {{ $t('history.actions.download') }}
           </button>
           <button 
             v-if="task.status === 'failed' || task.status === 'cancelled'" 
@@ -106,7 +106,7 @@
             class="retry-btn"
             :disabled="retryingTasks[task.id]"
           >
-            {{ retryingTasks[task.id] ? '重试中...' : '重试' }}
+            {{ retryingTasks[task.id] ? $t('history.actions.retrying') : $t('history.actions.retry') }}
           </button>
         </div>
       </div>
@@ -118,31 +118,31 @@
         :disabled="currentPage === 1"
         class="page-btn"
       >
-        首页
+        {{ $t('history.pagination.first') }}
       </button>
       <button 
         @click="changePage(currentPage - 1)" 
         :disabled="currentPage === 1"
         class="page-btn"
       >
-        上一页
+        {{ $t('history.pagination.prev') }}
       </button>
       
-      <span class="page-info">第 {{ currentPage }} 页，共 {{ totalPages }} 页 (共 {{ totalItems }} 条)</span>
+      <span class="page-info">{{ $t('history.pagination.info', { current: currentPage, total: totalPages, count: totalItems }) }}</span>
       
       <button 
         @click="changePage(currentPage + 1)" 
         :disabled="currentPage === totalPages"
         class="page-btn"
       >
-        下一页
+        {{ $t('history.pagination.next') }}
       </button>
       <button 
         @click="changePage(totalPages)" 
         :disabled="currentPage === totalPages"
         class="page-btn"
       >
-        末页
+        {{ $t('history.pagination.last') }}
       </button>
     </div>
 
@@ -153,7 +153,7 @@
       :style="{ top: previewPosition.top + 'px', left: previewPosition.left + 'px' }"
     >
       <video v-if="previewIsVideo" :src="previewMedia" autoplay muted loop class="preview-video" />
-      <img v-else :src="previewMedia" alt="Preview" />
+      <img v-else :src="previewMedia" :alt="$t('history.previewAlt')" />
     </div>
 
     <!-- Result View Modal -->
@@ -162,10 +162,10 @@
         <button class="close-btn" @click="closeResultModal">&times;</button>
         <div class="result-content">
           <video v-if="isResultVideo" :src="currentResultUrl" controls autoplay class="result-media"></video>
-          <img v-else :src="currentResultUrl" alt="Result" class="result-media" />
+          <img v-else :src="currentResultUrl" :alt="$t('home.resultTitle')" class="result-media" />
         </div>
         <div class="result-actions">
-          <button @click="downloadCurrentResult" class="download-btn">下载结果</button>
+          <button @click="downloadCurrentResult" class="download-btn">{{ $t('common.download') }}</button>
         </div>
       </div>
     </div>
@@ -299,20 +299,14 @@ export default {
       this.loadTasks()
     },
     getStatusText(status) {
-      const statusMap = {
-        pending: '待处理',
-        processing: '处理中',
-        completed: '已完成',
-        failed: '失败',
-        cancelled: '已取消'
-      }
-      return statusMap[status] || status
+      return this.$t(`history.filters.${status}`) || status
     },
     formatDate(dateString) {
       if (!dateString) return ''
       // Parse the date and convert to Asia/Shanghai timezone (UTC+8)
       const date = new Date(dateString)
-      return date.toLocaleString('zh-CN', { 
+      const locale = this.$i18n.locale === 'zh' ? 'zh-CN' : 'en-US'
+      return date.toLocaleString(locale, { 
         timeZone: 'Asia/Shanghai',
         year: 'numeric',
         month: '2-digit',
@@ -365,7 +359,7 @@ export default {
         window.URL.revokeObjectURL(url)
       } catch (error) {
         console.error('下载失败:', error)
-        alert('下载失败: ' + (error.message || '未知错误'))
+        alert(this.$t('home.notifications.taskFailed', { error: error.message || 'Unknown' }))
       }
     },
     downloadCurrentResult() {

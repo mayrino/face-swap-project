@@ -1,19 +1,19 @@
 <template>
   <div class="home">
     <nav class="navigation">
-      <router-link to="/" class="nav-link" active-class="active">首页</router-link>
-      <router-link to="/history" class="nav-link" active-class="active">历史记录</router-link>
-      <router-link to="/settings" class="nav-link" active-class="active">设置</router-link>
+      <router-link to="/" class="nav-link" active-class="active">{{ $t('common.home') }}</router-link>
+      <router-link to="/history" class="nav-link" active-class="active">{{ $t('common.history') }}</router-link>
+      <router-link to="/settings" class="nav-link" active-class="active">{{ $t('common.settings') }}</router-link>
     </nav>
     
-    <h2>AI Face Swap</h2>
-    <p>上传源图片和目标图片/视频，体验AI换脸功能</p>
+    <h2>{{ $t('common.title') }}</h2>
+    <p>{{ $t('home.subtitle') }}</p>
     
     <div class="swap-container">
       <div class="three-column-grid">
         <!-- Source File Column -->
         <div class="file-column">
-          <h3>源图片</h3>
+          <h3>{{ $t('home.sourceTitle') }}</h3>
           <Uploader 
             ref="sourceUploader"
             accept="image/*" 
@@ -23,7 +23,7 @@
         
         <!-- Target File Column -->
         <div class="file-column">
-          <h3>目标图片/视频</h3>
+          <h3>{{ $t('home.targetTitle') }}</h3>
           <Uploader 
             ref="targetUploader"
             accept="image/*,video/*" 
@@ -33,24 +33,24 @@
         
         <!-- Result File Column -->
         <div class="file-column">
-          <h3>换脸结果</h3>
+          <h3>{{ $t('home.resultTitle') }}</h3>
           <div class="result-container" v-if="resultUrl">
             <div class="result-placeholder" >
-            <p>处理结果如下</p>
+            <p>{{ $t('home.resultPlaceholder') }}</p>
           </div>
             <div v-if="isResultVideo" class="result-video">
               <VideoPlayer :video-src="resultUrl" :show-controls="true" />
             </div>
             <div v-else class="result-image">
-              <img :src="resultUrl" alt="Face Swap Result" />
+              <img :src="resultUrl" :alt="$t('home.resultTitle')" />
             </div>
             <div class="button-group">
-              <button @click="previewResult" class="preview-btn">预览结果</button>
-              <button @click="downloadResult" class="download-btn">下载结果</button>
+              <button @click="previewResult" class="preview-btn">{{ $t('common.preview') }}</button>
+              <button @click="downloadResult" class="download-btn">{{ $t('common.download') }}</button>
             </div>
           </div>
           <div class="empty-result-placeholder" v-else>
-            <p>等待处理结果...</p>
+            <p>{{ $t('home.waitingResult') }}</p>
           </div>
         </div>
       </div>
@@ -58,18 +58,18 @@
     
     <div class="action-section" v-if="sourceFile && targetFile">
       <button @click="submitSwapTask" :disabled="isSubmitting" class="swap-btn">
-        {{ isSubmitting ? '处理中...' : '开始换脸' }}
+        {{ isSubmitting ? $t('common.processing') : $t('home.startSwap') }}
       </button>
       
       <!-- Modal for progress display -->
       <div v-if="isSubmitting" class="modal-overlay" @click="closeModal">
         <div class="modal-content" @click.stop>
-          <h3>换脸处理中</h3>
+          <h3>{{ $t('home.processingModalTitle') }}</h3>
           <ProgressBar 
             :progress="taskProgress" 
             :status-message="taskStatusMessage" 
           />
-          <button @click="cancelTask" :disabled="!taskId" class="cancel-btn">取消任务</button>
+          <button @click="cancelTask" :disabled="!taskId" class="cancel-btn">{{ $t('common.cancel') }}</button>
         </div>
       </div>
       
@@ -198,7 +198,7 @@ export default {
     // Method to cancel the current task
     async cancelTask() {
       if (!this.taskId) {
-        this.addNotification('无任务可取消', 'error');
+        this.addNotification(this.$t('home.notifications.noTaskToCancel'), 'error');
         this.resetTaskState();
         return;
       }
@@ -206,10 +206,10 @@ export default {
       try {
         // Send cancel request to backend
         await cancelTask(this.taskId);
-        this.addNotification('任务取消请求已发送', 'warning');
+        this.addNotification(this.$t('home.notifications.cancelRequestSent'), 'warning');
         
         // Update task status to show cancellation in progress
-        this.taskStatusMessage = '取消中...';
+        this.taskStatusMessage = this.$t('home.notifications.cancelling');
         
         // Stop SSE and simulated progress
         this.cleanupSSE();
@@ -222,13 +222,13 @@ export default {
         // Forcefully reset task state
         this.isSubmitting = false;
         this.taskProgress = 0;
-        this.taskStatusMessage = '任务已取消';
-        
+        this.taskStatusMessage = this.$t('home.status.cancelled');
+            
         // Clear the task ID
         this.taskId = null;
       } catch (error) {
         console.error('Failed to cancel task:', error);
-        this.addNotification('取消任务失败', 'error');
+        this.addNotification(this.$t('common.error'), 'error');
         
         // Still reset the state even if the API call fails
         if (this.pollInterval) {
@@ -256,17 +256,17 @@ export default {
       
       if (!this.sourceFile || !this.targetFile) {
         logger.warn('Missing source or target file');
-        this.addNotification('请选择源图片和目标图片/视频', 'error');
+        this.addNotification(this.$t('home.notifications.selectFiles'), 'error');
         return
       }
       
       this.isSubmitting = true
       this.taskProgress = 0
-      this.taskStatusMessage = '正在提交任务...'
+      this.taskStatusMessage = this.$t('home.notifications.submitTask')
       
       try {
         // Upload source file
-        this.taskStatusMessage = '上传源文件中...'
+        this.taskStatusMessage = this.$t('home.notifications.uploadSource')
         logger.info('Uploading source file:', this.sourceFile.name);
         let sourceUrl, targetUrl;
         
@@ -275,26 +275,26 @@ export default {
           sourceUrl = sourceResponse.url;
         } catch (sourceError) {
           logger.error('Failed to upload source file:', sourceError);
-          this.addNotification(`源文件上传失败: ${sourceError.message}`, 'error');
+          this.addNotification(this.$t('home.notifications.taskFailed', { error: sourceError.message }), 'error');
           this.resetTaskState();
           return;
         }
         
         // Upload target file
-        this.taskStatusMessage = '上传目标文件中...'
+        this.taskStatusMessage = this.$t('home.notifications.uploadTarget')
         logger.info('Uploading target file:', this.targetFile.name);
         try {
           const targetResponse = await uploadFile(this.targetFile);
           targetUrl = targetResponse.url;
         } catch (targetError) {
           logger.error('Failed to upload target file:', targetError);
-          this.addNotification(`目标文件上传失败: ${targetError.message}`, 'error');
+          this.addNotification(this.$t('home.notifications.taskFailed', { error: targetError.message }), 'error');
           this.resetTaskState();
           return;
         }
         
         // Submit the face swap task to the backend
-        this.taskStatusMessage = '提交任务中...'
+        this.taskStatusMessage = this.$t('home.notifications.submitTask')
         try {
           const taskResponse = await submitTask(sourceUrl, targetUrl);
           this.taskId = taskResponse.id;
@@ -337,7 +337,8 @@ export default {
           const data = sseEvent.data || {};
           
           if (data.status) {
-            this.taskStatusMessage = `状态: ${data.status}`;
+            const statusText = this.$t(`home.status.${data.status}`);
+            this.taskStatusMessage = this.$t('common.status', { status: statusText });
             if (data.message) {
               this.taskStatusMessage = data.message;
             }
@@ -362,18 +363,18 @@ export default {
             this.resetTaskState();
           } else if (data.status === 'failed' || data.status === 'error') {
             this.taskProgress = 0;
-            this.taskStatusMessage = `失败: ${data.message || '未知错误'}`;
+            this.taskStatusMessage = this.$t('home.notifications.taskFailed', { error: data.message || 'Unknown' });
             logger.error('Task failed via SSE:', data.message);
             this.cleanupSSE();
             this.resetTaskState();
-            this.addNotification(`任务失败: ${data.message || '未知错误'}`, 'error');
+            this.addNotification(this.$t('home.notifications.taskFailed', { error: data.message || 'Unknown' }), 'error');
           } else if (data.status === 'cancelled') {
             this.taskProgress = 0;
-            this.taskStatusMessage = '任务已取消';
+            this.taskStatusMessage = this.$t('home.status.cancelled');
             logger.info('Task cancelled via SSE');
             this.cleanupSSE();
             this.resetTaskState();
-            this.addNotification('任务已取消', 'warning');
+            this.addNotification(this.$t('home.status.cancelled'), 'warning');
           }
         } catch (error) {
           logger.error('Error parsing SSE message:', error);
@@ -407,7 +408,8 @@ export default {
           logger.info('Received task status:', taskStatus);
           
           // Update UI based on task status
-          this.taskStatusMessage = `状态: ${taskStatus.status}`;
+          const statusText = this.$t(`home.status.${taskStatus.status}`);
+          this.taskStatusMessage = this.$t('common.status', { status: statusText });
           
           // Map task status to progress
           switch(taskStatus.status) {
@@ -440,22 +442,22 @@ export default {
             case 'cancelled':
               this.lastBackendProgress = 0;
               this.taskProgress = 0;
-              this.taskStatusMessage = '任务已取消';
+              this.taskStatusMessage = this.$t('home.status.cancelled');
               logger.info('Task cancelled');
               this.stopSimulatedProgress(); // Stop simulated progress
               clearInterval(this.pollInterval);
               this.resetTaskState();
-              this.addNotification('任务已取消', 'warning');
+              this.addNotification(this.$t('home.status.cancelled'), 'warning');
               break;
             case 'failed':
               this.lastBackendProgress = 0;
               this.taskProgress = 0;
-              this.taskStatusMessage = `失败: ${taskStatus.error_message || '未知错误'}`;
+              this.taskStatusMessage = this.$t('home.notifications.taskFailed', { error: taskStatus.error_message || 'Unknown' });
               logger.error('Task failed:', taskStatus.error_message);
               this.stopSimulatedProgress(); // Stop simulated progress
               clearInterval(this.pollInterval);
               this.resetTaskState();
-              this.addNotification(`任务失败: ${taskStatus.error_message || '未知错误'}`, 'error');
+              this.addNotification(this.$t('home.notifications.taskFailed', { error: taskStatus.error_message || 'Unknown' }), 'error');
               break;
             default:
               this.lastBackendProgress = 30;
@@ -498,7 +500,7 @@ export default {
       logger.info('Preview result button clicked');
       if (!this.resultUrl) {
         logger.warn('No result URL available for preview');
-        this.addNotification('暂无结果可预览', 'error');
+        this.addNotification(this.$t('home.notifications.previewNotAvailable'), 'error');
         return;
       }
       
@@ -506,10 +508,10 @@ export default {
         // Open the result in a new tab for preview
         window.open(this.resultUrl, '_blank', 'noopener,noreferrer');
         logger.info('Preview opened successfully');
-        this.addNotification('预览已打开', 'success');
+        this.addNotification(this.$t('home.notifications.previewOpened'), 'success');
       } catch (error) {
         logger.error('Error opening preview:', error);
-        this.addNotification('预览失败，请重试', 'error');
+        this.addNotification(this.$t('common.error'), 'error');
       }
     },
     
@@ -535,7 +537,7 @@ export default {
       logger.info('Download result button clicked');
       if (!this.resultUrl) {
         logger.warn('No result URL available for download');
-        this.addNotification('暂无结果可下载', 'error');
+        this.addNotification(this.$t('home.notifications.downloadNotAvailable'), 'error');
         return;
       }
       
@@ -581,7 +583,7 @@ export default {
         URL.revokeObjectURL(url);
         
         logger.info('Download initiated successfully');
-        this.addNotification('下载已开始', 'success');
+        this.addNotification(this.$t('home.notifications.downloadStarted'), 'success');
       } catch (error) {
         logger.error('Error initiating download:', error);
         
@@ -597,9 +599,9 @@ export default {
           link.click();
           document.body.removeChild(link);
           
-          this.addNotification('下载已开始', 'success');
+          this.addNotification(this.$t('home.notifications.downloadStarted'), 'success');
         } catch {
-          this.addNotification('下载失败，请重试', 'error');
+          this.addNotification(this.$t('common.error'), 'error');
         }
       }
     }

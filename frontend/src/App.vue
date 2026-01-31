@@ -1,7 +1,7 @@
 <template>
   <div id="app">
     <header>
-      <h1>AI Face Swap</h1>
+      <h1>{{ $t('common.title') }}</h1>
     </header>
     <main>
       <router-view />

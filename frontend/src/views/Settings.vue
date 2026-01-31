@@ -1,20 +1,20 @@
 <template>
   <div class="settings">
     <nav class="navigation">
-      <router-link to="/" class="nav-link" active-class="active">首页</router-link>
-      <router-link to="/history" class="nav-link" active-class="active">历史记录</router-link>
-      <router-link to="/settings" class="nav-link" active-class="active">设置</router-link>
+      <router-link to="/" class="nav-link" active-class="active">{{ $t('common.home') }}</router-link>
+      <router-link to="/history" class="nav-link" active-class="active">{{ $t('common.history') }}</router-link>
+      <router-link to="/settings" class="nav-link" active-class="active">{{ $t('common.settings') }}</router-link>
     </nav>
     
-    <h2>设置</h2>
-    <p>配置您的换脸参数和偏好设置</p>
+    <h2>{{ $t('settings.title') }}</h2>
+    <p>{{ $t('settings.subtitle') }}</p>
     
     <div class="settings-container">
       <div class="setting-group">
-        <h3>处理参数</h3>
+        <h3>{{ $t('settings.groups.parameters') }}</h3>
         
         <div class="setting-item">
-          <label>换脸强度</label>
+          <label>{{ $t('settings.labels.intensity') }}</label>
           <input 
             type="range" 
             min="0" 
@@ -26,16 +26,16 @@
         </div>
         
         <div class="setting-item">
-          <label>处理质量</label>
+          <label>{{ $t('settings.labels.quality') }}</label>
           <select v-model="settings.quality" @change="saveSettings">
-            <option value="low">低质量 (快速)</option>
-            <option value="medium">中等质量</option>
-            <option value="high">高质量 (较慢)</option>
+            <option value="low">{{ $t('settings.values.low') }}</option>
+            <option value="medium">{{ $t('settings.values.medium') }}</option>
+            <option value="high">{{ $t('settings.values.high') }}</option>
           </select>
         </div>
         
         <div class="setting-item">
-          <label>人脸检测阈值</label>
+          <label>{{ $t('settings.labels.detectionThreshold') }}</label>
           <input 
             type="range" 
             min="0.1" 
@@ -49,7 +49,7 @@
       </div>
       
       <div class="setting-group">
-        <h3>用户偏好</h3>
+        <h3>{{ $t('settings.groups.preferences') }}</h3>
         
         <div class="setting-item checkbox">
           <input 
@@ -58,7 +58,7 @@
             v-model="settings.autoDownload" 
             @change="saveSettings"
           />
-          <label for="autoDownload">处理完成后自动下载结果</label>
+          <label for="autoDownload">{{ $t('settings.labels.autoDownload') }}</label>
         </div>
         
         <div class="setting-item checkbox">
@@ -68,20 +68,28 @@
             v-model="settings.emailNotification" 
             @change="saveSettings"
           />
-          <label for="emailNotification">处理完成后发送邮件通知</label>
+          <label for="emailNotification">{{ $t('settings.labels.emailNotification') }}</label>
         </div>
         
         <div class="setting-item">
-          <label>结果保存位置</label>
+          <label>{{ $t('settings.labels.saveLocation') }}</label>
           <select v-model="settings.saveLocation" @change="saveSettings">
-            <option value="local">本地设备</option>
-            <option value="cloud">云端存储</option>
+            <option value="local">{{ $t('settings.values.local') }}</option>
+            <option value="cloud">{{ $t('settings.values.cloud') }}</option>
+          </select>
+        </div>
+
+        <div class="setting-item">
+          <label>{{ $t('settings.labels.language') }}</label>
+          <select v-model="settings.language" @change="changeLanguage">
+            <option value="en">English (US)</option>
+            <option value="zh">简体中文</option>
           </select>
         </div>
       </div>
       
       <div class="setting-group">
-        <h3>高级设置</h3>
+        <h3>{{ $t('settings.groups.advanced') }}</h3>
         
         <div class="setting-item checkbox">
           <input 
@@ -90,7 +98,7 @@
             v-model="settings.enableFaceEnhancement" 
             @change="saveSettings"
           />
-          <label for="enableFaceEnhancement">启用面部增强</label>
+          <label for="enableFaceEnhancement">{{ $t('settings.labels.faceEnhancement') }}</label>
         </div>
         
         <div class="setting-item checkbox">
@@ -100,11 +108,11 @@
             v-model="settings.preserveOriginalColors" 
             @change="saveSettings"
           />
-          <label for="preserveOriginalColors">保留原始肤色</label>
+          <label for="preserveOriginalColors">{{ $t('settings.labels.preserveSkin') }}</label>
         </div>
         
         <div class="setting-item">
-          <label>超时时间 (秒)</label>
+          <label>{{ $t('settings.labels.timeout') }}</label>
           <input 
             type="number" 
             min="30" 
@@ -117,8 +125,8 @@
     </div>
     
     <div class="action-buttons">
-      <button @click="resetToDefaults" class="reset-btn">恢复默认设置</button>
-      <button @click="saveSettings" class="save-btn">保存设置</button>
+      <button @click="resetToDefaults" class="reset-btn">{{ $t('settings.actions.reset') }}</button>
+      <button @click="saveSettings" class="save-btn">{{ $t('settings.actions.save') }}</button>
     </div>
   </div>
 </template>
@@ -135,6 +143,7 @@ export default {
         autoDownload: false,
         emailNotification: false,
         saveLocation: 'local',
+        language: localStorage.getItem('language') || 'en',
         enableFaceEnhancement: true,
         preserveOriginalColors: false,
         timeout: 300
@@ -160,11 +169,16 @@ export default {
     },
     saveSettings() {
       localStorage.setItem('faceSwapSettings', JSON.stringify(this.settings))
+      localStorage.setItem('language', this.settings.language)
       this.$emit('settings-changed', this.settings)
-      alert('设置已保存！')
+      alert(this.$t('settings.actions.saved'))
+    },
+    changeLanguage() {
+      this.$i18n.locale = this.settings.language
+      this.saveSettings()
     },
     resetToDefaults() {
-      if (confirm('确定要恢复默认设置吗？')) {
+      if (confirm(this.$t('settings.actions.resetConfirm'))) {
         this.settings = {
           swapIntensity: 80,
           quality: 'medium',
@@ -172,10 +186,12 @@ export default {
           autoDownload: false,
           emailNotification: false,
           saveLocation: 'local',
+          language: 'en',
           enableFaceEnhancement: true,
           preserveOriginalColors: false,
           timeout: 300
         }
+        this.$i18n.locale = 'en'
         this.saveSettings()
       }
     }

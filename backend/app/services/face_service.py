@@ -7,6 +7,7 @@ from ..face_swap import FaceSwap
 from ..utils.storage import storage_manager
 from ..database import get_db
 from ..models.tasks import TaskDB, TaskStatus
+from ..core.i18n import _
 from sqlalchemy.orm import Session
 from .video_service import extract_frames, reconstruct_video
 import threading
@@ -50,7 +51,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
 
     try:
         # Initial progress
-        set_progress(5, "Initializing face swap engine...")
+        set_progress(5, _('initializing_engine'))
         check_cancellation()
         
         # Determine if target is image or video
@@ -73,7 +74,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
         # Download source file from storage
         source_data = storage_manager.download_file(urlparse(source_url).path.lstrip('/'))
         if not source_data:
-            raise ValueError("Failed to download source file")
+            raise ValueError(_('download_failed', error='source file'))
         
         check_cancellation()
         
@@ -82,29 +83,29 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
         source_img = cv2.imdecode(source_nparr, cv2.IMREAD_COLOR)
         
         if source_img is None:
-            raise ValueError("Failed to decode source image")
+            raise ValueError(_('decode_failed', error='source image'))
         
         # Detect faces in source image
-        set_progress(10, "Detecting faces in source image...")
+        set_progress(10, _('detecting_faces'))
         check_cancellation()
         source_faces = face_swapper.detect_faces(source_img)
         print(f"Detected {len(source_faces)} faces in source image")
         
         if len(source_faces) == 0:
-            raise ValueError("No faces detected in source image")
+            raise ValueError(_('no_faces_source'))
         
         check_cancellation()
         
         if is_video:
             # Process video target
             print("Processing video target...")
-            set_progress(15, "Downloading target video...")
+            set_progress(15, _('downloading_target'))
             check_cancellation()
             
             # Download target video file
             target_data = storage_manager.download_file(urlparse(target_url).path.lstrip('/'))
             if not target_data:
-                raise ValueError("Failed to download target video file")
+                raise ValueError(_('download_failed', error='target video'))
             
             check_cancellation()
             
@@ -116,14 +117,14 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
             
             try:
                 # Get video info to validate duration
-                set_progress(20, "Analyzing video...")
+                set_progress(20, _('analyzing_video'))
                 check_cancellation()
                 from ..utils.video_utils import get_video_info, extract_audio, merge_audio_with_video
                 video_info = get_video_info(temp_target_path)
                 duration = video_info['duration']
                 
                 if duration > 15:
-                    raise ValueError(f"Video duration ({duration:.2f}s) exceeds maximum allowed length of 15 seconds")
+                    raise ValueError(_('video_too_long'))
                 
                 check_cancellation()
                 
@@ -147,7 +148,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
                 # Extract frames from target video
                 with tempfile.TemporaryDirectory() as temp_dir:
                     print(f"Extracting frames from video...")
-                    set_progress(25, "Extracting frames from video...")
+                    set_progress(25, _('extracting_frames'))
                     check_cancellation()
                     frame_paths = extract_frames(temp_target_path, temp_dir, cancellation_callback=check_cancellation)
                     
@@ -161,7 +162,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
                         
                         # High-accuracy progress reporting: 25% to 85% range for frames
                         progress = 25 + int((i / total_frames) * 60)
-                        set_progress(progress, f"Processing frame {i+1}/{total_frames}...")
+                        set_progress(progress, _('processing_frames', current=i+1, total=total_frames))
                         
                         print(f"Processing frame {i+1}/{total_frames}")
                         
@@ -198,7 +199,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
                     
                     fps = video_info.get('fps', 30)  # Use original FPS or default to 30
                     print(f"Reconstructing video with FPS: {fps}")
-                    set_progress(85, "Reconstructing video...")
+                    set_progress(85, _('reconstructing_video'))
                     reconstruct_video(temp_dir, fps, result_path, cancellation_callback=check_cancellation)
                     
                     # Check for cancellation after reconstruction
@@ -206,14 +207,14 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
                     
                     # Verify that the result video was created successfully
                     if not os.path.exists(result_path):
-                        raise ValueError(f"Failed to create result video: {result_path}")
+                        raise ValueError(_('task_failed', error='reconstruction failed'))
                     print(f"Video reconstruction completed successfully: {result_path}")
                     
                     # If original audio exists, merge it with the processed video
                     final_result_path = result_path
                     if original_audio_path:
                         print("Merging audio with processed video...")
-                        set_progress(90, "Merging audio...")
+                        set_progress(90, _('merging_audio'))
                         final_result_filename = f"result_{abs(hash(source_url + target_url)) % 1000000}.mp4"
                         final_result_path = os.path.join(os.path.dirname(temp_target_path), final_result_filename)
                         try:
@@ -227,7 +228,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
                     check_cancellation()
                     
                     # Upload the final result video to storage
-                    set_progress(95, "Uploading result...")
+                    set_progress(95, _('uploading_result'))
                     with open(final_result_path, 'rb') as f:
                         result_bytes = f.read()
                     
@@ -261,49 +262,49 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
         else:
             # Process image target
             print("Processing image target...")
-            set_progress(30, "Downloading target image...")
+            set_progress(30, _('downloading_target'))
             check_cancellation()
             
             # Download target file from storage
             target_data = storage_manager.download_file(urlparse(target_url).path.lstrip('/'))
             if not target_data:
-                raise ValueError("Failed to download target file")
+                raise ValueError(_('download_failed', error='target image'))
             
             # Convert target data to OpenCV image
             target_nparr = np.frombuffer(target_data, np.uint8)
             target_img = cv2.imdecode(target_nparr, cv2.IMREAD_COLOR)
             
             if target_img is None:
-                raise ValueError("Failed to decode target image")
+                raise ValueError(_('decode_failed', error='target image'))
             
             print(f"Source image shape: {source_img.shape}, Target image shape: {target_img.shape}")
             
             # Detect faces in target image
-            set_progress(50, "Detecting faces in target image...")
+            set_progress(50, _('detecting_faces'))
             target_faces = face_swapper.detect_faces(target_img)
             print(f"Detected {len(target_faces)} faces in target image")
             
             if len(target_faces) == 0:
-                raise ValueError("No faces detected in target image")
+                raise ValueError(_('no_faces_target'))
             
             # Perform face swap
-            set_progress(70, "Performing face swap...")
+            set_progress(70, _('processing_frames', current=1, total=1))
             result_img = face_swapper.swap_faces(source_img, target_img)
             
             # Check if result image is valid
             if result_img is None:
-                raise ValueError("Face swap resulted in None image")
+                raise ValueError(_('task_failed', error='face swap failed'))
             
             # Encode result image
-            set_progress(85, "Encoding result image...")
-            _, result_encoded = cv2.imencode('.jpg', result_img)
-            if result_encoded is None:
-                raise ValueError("Failed to encode result image")
+            set_progress(85, _('encoding_result'))
+            encode_success, result_encoded = cv2.imencode('.jpg', result_img)
+            if not encode_success or result_encoded is None:
+                raise ValueError(_('face_detection_error'))
             
             result_bytes = result_encoded.tobytes()
             
             # Upload result to storage
-            set_progress(95, "Uploading result...")
+            set_progress(95, _('uploading_result'))
             result_filename = f"result_{abs(hash(source_url + target_url)) % 1000000}.jpg"
             result_url = storage_manager.upload_file(result_bytes, result_filename, "results")
             
