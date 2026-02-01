@@ -71,6 +71,16 @@
           <label for="emailNotification">{{ $t('settings.labels.emailNotification') }}</label>
         </div>
         
+        <div class="setting-item checkbox">
+          <input 
+            type="checkbox" 
+            id="gpuAcceleration" 
+            v-model="settings.gpuAcceleration" 
+            @change="saveSettings"
+          />
+          <label for="gpuAcceleration">{{ $t('settings.labels.gpuAcceleration') }}</label>
+        </div>
+        
         <div class="setting-item">
           <label>{{ $t('settings.labels.saveLocation') }}</label>
           <select v-model="settings.saveLocation" @change="saveSettings">
@@ -128,10 +138,37 @@
       <button @click="resetToDefaults" class="reset-btn">{{ $t('settings.actions.reset') }}</button>
       <button @click="saveSettings" class="save-btn">{{ $t('settings.actions.save') }}</button>
     </div>
+    
+    <!-- Notification Area -->
+    <div class="notification-area" v-if="notifications.length > 0">
+      <div 
+        v-for="(notification, index) in notifications" 
+        :key="index" 
+        :class="['notification', notification.type]"
+        @click="removeNotification(index)"
+      >
+        <span class="notification-message">{{ notification.message }}</span>
+        <span class="notification-close">&times;</span>
+      </div>
+    </div>
+    
+    <!-- Confirm Dialog -->
+    <div v-if="showConfirmDialog" class="modal-overlay" @click="cancelReset">
+      <div class="modal-content" @click.stop>
+        <h3>{{ $t('settings.actions.resetConfirmTitle') }}</h3>
+        <p>{{ $t('settings.actions.resetConfirm') }}</p>
+        <div class="modal-buttons">
+          <button @click="cancelReset" class="cancel-btn">{{ $t('common.cancel') }}</button>
+          <button @click="confirmReset" class="confirm-btn">{{ $t('settings.actions.confirm') }}</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script>
+import { getSettings, saveSettings as saveSettingsAPI, resetSettings as resetSettingsAPI } from '../api/index.js'
+
 export default {
   name: 'Settings',
   data() {
@@ -142,19 +179,24 @@ export default {
         detectionThreshold: 0.5,
         autoDownload: false,
         emailNotification: false,
+        gpuAcceleration: true,
         saveLocation: 'local',
         language: localStorage.getItem('language') || 'en',
         enableFaceEnhancement: true,
         preserveOriginalColors: false,
         timeout: 300
-      }
+      },
+      notifications: [],
+      showConfirmDialog: false,
+      isSaving: false
     }
   },
   mounted() {
     this.loadSettings()
   },
   methods: {
-    loadSettings() {
+    async loadSettings() {
+      // First try to load from localStorage for immediate display
       const savedSettings = localStorage.getItem('faceSwapSettings')
       if (savedSettings) {
         try {
@@ -163,36 +205,115 @@ export default {
             ...JSON.parse(savedSettings)
           }
         } catch (e) {
-          console.error('加载设置失败:', e)
+          console.error('Failed to load local settings:', e)
         }
+      }
+      
+      // Then try to sync with backend
+      try {
+        const backendSettings = await getSettings()
+        if (backendSettings && backendSettings.updatedAt) {
+          this.settings = {
+            swapIntensity: backendSettings.swapIntensity,
+            quality: backendSettings.quality,
+            detectionThreshold: backendSettings.detectionThreshold,
+            autoDownload: backendSettings.autoDownload,
+            emailNotification: backendSettings.emailNotification,
+            gpuAcceleration: backendSettings.gpuAcceleration,
+            saveLocation: backendSettings.saveLocation,
+            language: backendSettings.language,
+            enableFaceEnhancement: backendSettings.enableFaceEnhancement,
+            preserveOriginalColors: backendSettings.preserveOriginalColors,
+            timeout: backendSettings.timeout
+          }
+          // Sync to localStorage
+          localStorage.setItem('faceSwapSettings', JSON.stringify(this.settings))
+          localStorage.setItem('language', this.settings.language)
+          this.$i18n.locale = this.settings.language
+        }
+      } catch (e) {
+        console.error('Failed to load backend settings:', e)
       }
     },
     saveSettings() {
-      localStorage.setItem('faceSwapSettings', JSON.stringify(this.settings))
-      localStorage.setItem('language', this.settings.language)
-      this.$emit('settings-changed', this.settings)
-      alert(this.$t('settings.actions.saved'))
+      this.doSaveSettings()
+    },
+    async doSaveSettings() {
+      if (this.isSaving) return
+      this.isSaving = true
+      
+      try {
+        // Save to localStorage first for immediate persistence
+        localStorage.setItem('faceSwapSettings', JSON.stringify(this.settings))
+        localStorage.setItem('language', this.settings.language)
+        this.$emit('settings-changed', this.settings)
+        
+        // Then sync to backend
+        await saveSettingsAPI(this.settings)
+        this.addNotification(this.$t('settings.actions.saved'), 'success')
+      } catch (e) {
+        console.error('Failed to save settings:', e)
+        this.addNotification(this.$t('common.error'), 'error')
+      } finally {
+        this.isSaving = false
+      }
     },
     changeLanguage() {
       this.$i18n.locale = this.settings.language
       this.saveSettings()
     },
     resetToDefaults() {
-      if (confirm(this.$t('settings.actions.resetConfirm'))) {
-        this.settings = {
-          swapIntensity: 80,
-          quality: 'medium',
-          detectionThreshold: 0.5,
-          autoDownload: false,
-          emailNotification: false,
-          saveLocation: 'local',
-          language: 'en',
-          enableFaceEnhancement: true,
-          preserveOriginalColors: false,
-          timeout: 300
-        }
-        this.$i18n.locale = 'en'
-        this.saveSettings()
+      this.showConfirmDialog = true
+    },
+    async confirmReset() {
+      this.settings = {
+        swapIntensity: 80,
+        quality: 'medium',
+        detectionThreshold: 0.5,
+        autoDownload: false,
+        emailNotification: false,
+        gpuAcceleration: true,
+        saveLocation: 'local',
+        language: 'en',
+        enableFaceEnhancement: true,
+        preserveOriginalColors: false,
+        timeout: 300
+      }
+      this.$i18n.locale = 'en'
+      this.showConfirmDialog = false
+      
+      try {
+        // Reset on backend
+        await resetSettingsAPI()
+        // Save defaults to localStorage and backend
+        await this.doSaveSettings()
+      } catch (e) {
+        console.error('Failed to reset settings:', e)
+        this.addNotification(this.$t('common.error'), 'error')
+      }
+    },
+    cancelReset() {
+      this.showConfirmDialog = false
+    },
+    addNotification(message, type = 'success') {
+      const notification = {
+        message,
+        type,
+        timestamp: Date.now()
+      }
+      this.notifications.push(notification)
+      
+      setTimeout(() => {
+        this.removeNotificationByMessage(message)
+      }, 3000)
+    },
+    removeNotification(index) {
+      this.notifications.splice(index, 1)
+    },
+    removeNotificationByMessage(message) {
+      const index = this.notifications.findIndex(n => n.message === message)
+      if (index !== -1) {
+        this.notifications.splice(index, 1)
       }
     }
   }
@@ -340,5 +461,131 @@ export default {
 .nav-link.active {
   background-color: #007bff;
   color: white;
+}
+
+.notification-area {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 350px;
+}
+
+.notification {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  border-radius: 4px;
+  box-sizing: border-box;
+  font-size: 14px;
+  cursor: pointer;
+  animation: slideIn 0.3s ease;
+  transition: opacity 0.3s ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.notification.success {
+  background-color: #d4edda;
+  color: #155724;
+  border: 1px solid #c3e6c3;
+}
+
+.notification.error {
+  background-color: #f8d7da;
+  color: #721c24;
+  border: 1px solid #f5c6cb;
+}
+
+.notification.warning {
+  background-color: #fff3cd;
+  color: #856404;
+  border: 1px solid #ffeaa7;
+}
+
+.notification-message {
+  flex-grow: 1;
+  margin-right: 8px;
+}
+
+.notification-close {
+  font-weight: bold;
+  font-size: 18px;
+  line-height: 1;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1001;
+}
+
+.modal-content {
+  background-color: white;
+  padding: 25px;
+  border-radius: 8px;
+  max-width: 400px;
+  width: 90%;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+
+.modal-content h3 {
+  margin-top: 0;
+  margin-bottom: 15px;
+  color: #333;
+}
+
+.modal-content p {
+  margin-bottom: 20px;
+  color: #666;
+}
+
+.modal-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.cancel-btn {
+  padding: 8px 16px;
+  background-color: #6c757d;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.confirm-btn {
+  padding: 8px 16px;
+  background-color: #dc3545;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.cancel-btn:hover, .confirm-btn:hover {
+  opacity: 0.9;
 }
 </style>

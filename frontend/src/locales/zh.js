@@ -97,6 +97,7 @@ export default {
       detectionThreshold: '人脸检测阈值',
       autoDownload: '处理完成后自动下载结果',
       emailNotification: '处理完成后发送邮件通知',
+      gpuAcceleration: 'GPU加速',
       saveLocation: '结果保存位置',
       faceEnhancement: '启用面部增强',
       preserveSkin: '保留原始肤色',
@@ -113,7 +114,9 @@ export default {
     actions: {
       reset: '恢复默认设置',
       save: '保存设置',
+      resetConfirmTitle: '确认重置',
       resetConfirm: '确定要恢复默认设置吗？',
+      confirm: '确定',
       saved: '设置已保存！'
     }
   },

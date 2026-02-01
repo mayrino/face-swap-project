@@ -8,7 +8,7 @@ const browserLocale = navigator.language.split('-')[0]
 const defaultLocale = savedLocale || (['en', 'zh'].includes(browserLocale) ? browserLocale : 'en')
 
 const i18n = createI18n({
-  legacy: false, // Set to false to use Composition API
+  legacy: true, // Set to true to support this.$t in Options API
   locale: defaultLocale,
   fallbackLocale: 'en',
   messages: {

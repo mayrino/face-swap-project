@@ -110,15 +110,22 @@ export async function uploadFile(file) {
 }
 
 // 创建换脸任务
-export async function submitTask(sourceUrl, targetUrl) {
-  logger.info('Submitting task:', { sourceUrl, targetUrl });
+export async function submitTask(sourceUrl, targetUrl, settings = {}) {
+  logger.info('Submitting task:', { sourceUrl, targetUrl, settings });
   
   try {
     const result = await request('/tasks/', {
       method: 'POST',
       body: JSON.stringify({
         source_url: sourceUrl,
-        target_url: targetUrl
+        target_url: targetUrl,
+        swap_intensity: settings.swapIntensity || 80,
+        quality: settings.quality || 'medium',
+        detection_threshold: settings.detectionThreshold || 0.5,
+        gpu_acceleration: settings.gpuAcceleration !== false,
+        enable_face_enhancement: settings.enableFaceEnhancement !== false,
+        preserve_original_colors: settings.preserveOriginalColors || false,
+        timeout: settings.timeout || 300
       })
     });
     
@@ -239,4 +246,24 @@ export async function register(userData) {
 // 获取用户信息
 export async function getUserInfo() {
   return request('/users/me')
+}
+
+// 获取用户设置
+export async function getSettings() {
+  return request('/settings/')
+}
+
+// 保存用户设置
+export async function saveSettings(settings) {
+  return request('/settings/', {
+    method: 'PUT',
+    body: JSON.stringify(settings)
+  })
+}
+
+// 重置用户设置
+export async function resetSettings() {
+  return request('/settings/', {
+    method: 'DELETE'
+  })
 }

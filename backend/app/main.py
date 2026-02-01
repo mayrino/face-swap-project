@@ -3,6 +3,7 @@ from . import create_app
 from .core.config import settings
 from .database import engine
 from .models import tasks  # Import models to register them with SQLAlchemy
+from .models import settings as settings_model  # Import settings model
 
 app = create_app()
 
@@ -11,6 +12,7 @@ def create_tables():
     from .database import Base
     # Import all models to ensure they are registered with SQLAlchemy
     from .models import tasks  # noqa: F401
+    from .models import settings as settings_model  # noqa: F401
     try:
         Base.metadata.create_all(bind=engine)
         print("Database tables created successfully!")

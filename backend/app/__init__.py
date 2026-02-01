@@ -35,6 +35,7 @@ def create_app():
     
     # Ensure models are imported to register with SQLAlchemy
     from .models import tasks  # noqa: F401
+    from .models import settings as settings_model  # noqa: F401
     
     # Mount static directories
     import os
@@ -55,9 +56,11 @@ def create_app():
     
     # 导入并注册路由
     from .routers import upload, tasks, sse
+    from .routers import settings as settings_router
     app.include_router(upload.router, prefix="/api/v1", tags=["upload"])
     app.include_router(tasks.router, prefix="/api/v1", tags=["tasks"])
-    # SSE router without /api/v1 prefix - frontend calls /sse/history directly
-    app.include_router(sse.router, tags=["sse"])
+    app.include_router(settings_router.router, prefix="/api/v1", tags=["settings"])
+    # SSE router with /api/v1 prefix
+    app.include_router(sse.router, prefix="/api/v1", tags=["sse"])
     
     return app

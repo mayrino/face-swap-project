@@ -97,6 +97,7 @@ export default {
       detectionThreshold: 'Detection Threshold',
       autoDownload: 'Auto-download result when completed',
       emailNotification: 'Send email notification when completed',
+      gpuAcceleration: 'GPU Acceleration',
       saveLocation: 'Save Location',
       faceEnhancement: 'Enable Face Enhancement',
       preserveSkin: 'Preserve Original Skin Tone',
@@ -113,7 +114,9 @@ export default {
     actions: {
       reset: 'Reset to Defaults',
       save: 'Save Settings',
+      resetConfirmTitle: 'Confirm Reset',
       resetConfirm: 'Are you sure you want to reset to defaults?',
+      confirm: 'Confirm',
       saved: 'Settings saved!'
     }
   },

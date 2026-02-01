@@ -16,16 +16,20 @@ from .utils.face_utils import detect_faces_dlib, get_face_landmarks
 
 
 class FaceSwap:
-    def __init__(self, model_path: Optional[str] = None):
+    def __init__(self, model_path: Optional[str] = None, use_gpu: bool = True, detection_threshold: float = 0.5):
         """
         Initialize face swap engine with advanced approach
         Will be extended for video support later
         
         Args:
             model_path: Optional path to face recognition model for better face matching
+            use_gpu: Whether to use GPU acceleration if available
+            detection_threshold: Face detection confidence threshold (0.1-0.9)
         """
         self.simpler_swapper = SimplifiedFaceSwap()
         self.model_path = model_path
+        self.use_gpu = use_gpu
+        self.detection_threshold = detection_threshold
         
         # Initialize face analysis components
         self.analyser = None
@@ -41,11 +45,17 @@ class FaceSwap:
                 models_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'models')
                 
                 # Initialize the swapper model directly from the provided path
-                providers = ['CPUExecutionProvider']
-                if hasattr(rt, 'get_available_providers'):
-                    available_providers = rt.get_available_providers()
-                    if 'CUDAExecutionProvider' in available_providers:
-                        providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
+                # Choose providers based on GPU setting
+                if use_gpu:
+                    providers = ['CPUExecutionProvider']
+                    if hasattr(rt, 'get_available_providers'):
+                        available_providers = rt.get_available_providers()
+                        if 'CUDAExecutionProvider' in available_providers:
+                            providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
+                            print("GPU acceleration enabled: Using CUDA")
+                else:
+                    providers = ['CPUExecutionProvider']
+                    print("GPU acceleration disabled: Using CPU only")
                 
                 self.swapper = insightface.model_zoo.get_model(model_path, providers=providers)
                 

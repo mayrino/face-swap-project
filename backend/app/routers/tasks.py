@@ -261,16 +261,17 @@ async def list_tasks(
     if status:
         try:
             status_enum = TaskStatus(status)
-            query = query.filter(TaskDB.status == status_enum)
+            query = query.filter(TaskDB.status == status_enum.value)
         except ValueError:
             pass  # Invalid status, ignore filter
     
     # Apply date range filter
+    from ..models.tasks import CHINA_TZ
     if start_date:
-        start_datetime = datetime.combine(start_date, datetime.min.time())
+        start_datetime = datetime.combine(start_date, datetime.min.time()).replace(tzinfo=CHINA_TZ)
         query = query.filter(TaskDB.created_at >= start_datetime)
     if end_date:
-        end_datetime = datetime.combine(end_date, datetime.max.time())
+        end_datetime = datetime.combine(end_date, datetime.max.time()).replace(tzinfo=CHINA_TZ)
         query = query.filter(TaskDB.created_at <= end_datetime)
     
     # Get total count
@@ -493,8 +494,18 @@ async def process_task(task_id: str, request: TaskCreateRequest, db: Session):
         
         # Import the synchronous function here to avoid circular imports
         from ..services.face_service import process_face_swap_sync
+        # Extract settings from request
+        settings = {
+            'swap_intensity': request.swap_intensity,
+            'quality': request.quality,
+            'detection_threshold': request.detection_threshold,
+            'gpu_acceleration': request.gpu_acceleration,
+            'enable_face_enhancement': request.enable_face_enhancement,
+            'preserve_original_colors': request.preserve_original_colors,
+            'timeout': request.timeout
+        }
         # Run the intensive face swap operation in a separate thread
-        result_data = await asyncio.to_thread(process_face_swap_sync, request.source_url, request.target_url, task_id)
+        result_data = await asyncio.to_thread(process_face_swap_sync, request.source_url, request.target_url, task_id, None, settings)
         result_url = result_data.get("result_url")
         result_thumbnail_url = result_data.get("result_thumbnail_url")
         

@@ -94,7 +94,7 @@
 import Uploader from '../components/Uploader.vue'
 import ProgressBar from '../components/ProgressBar.vue'
 import VideoPlayer from '../components/VideoPlayer.vue'
-import { submitTask, getTaskStatus, uploadFile, cancelTask } from '../api/index.js'
+import { submitTask, getTaskStatus, uploadFile, cancelTask, getSettings } from '../api/index.js'
 import logger from '../utils/logger';
 
 export default {
@@ -118,11 +118,22 @@ export default {
       simulatedProgressInterval: null, // For smooth visual progress
       lastBackendProgress: 0, // Track actual backend progress
       notifications: [],  // Array to store notifications
-      showModal: false
+      showModal: false,
+      settings: {
+        swapIntensity: 80,
+        quality: 'medium',
+        detectionThreshold: 0.5,
+        autoDownload: false,
+        gpuAcceleration: true,
+        enableFaceEnhancement: true,
+        preserveOriginalColors: false,
+        timeout: 300
+      }
     }
   },
   created() {
     logger.info('Home component created');
+    this.loadSettings();
   },
   computed: {
     isResultVideo() {
@@ -130,6 +141,39 @@ export default {
     }
   },
   methods: {
+    async loadSettings() {
+      // First load from localStorage for immediate use
+      const savedSettings = localStorage.getItem('faceSwapSettings')
+      if (savedSettings) {
+        try {
+          this.settings = {
+            ...this.settings,
+            ...JSON.parse(savedSettings)
+          }
+        } catch (e) {
+          logger.error('Failed to load local settings:', e)
+        }
+      }
+      
+      // Then try to sync with backend
+      try {
+        const backendSettings = await getSettings()
+        if (backendSettings && backendSettings.updatedAt) {
+          this.settings = {
+            swapIntensity: backendSettings.swapIntensity,
+            quality: backendSettings.quality,
+            detectionThreshold: backendSettings.detectionThreshold,
+            autoDownload: backendSettings.autoDownload,
+            gpuAcceleration: backendSettings.gpuAcceleration,
+            enableFaceEnhancement: backendSettings.enableFaceEnhancement,
+            preserveOriginalColors: backendSettings.preserveOriginalColors,
+            timeout: backendSettings.timeout
+          }
+        }
+      } catch (e) {
+        logger.error('Failed to load backend settings:', e)
+      }
+    },
     onSourceFileSelected(file) {
       logger.info('Source file selected:', file.name);
       this.sourceFile = file
@@ -296,7 +340,7 @@ export default {
         // Submit the face swap task to the backend
         this.taskStatusMessage = this.$t('home.notifications.submitTask')
         try {
-          const taskResponse = await submitTask(sourceUrl, targetUrl);
+          const taskResponse = await submitTask(sourceUrl, targetUrl, this.settings);
           this.taskId = taskResponse.id;
           
           // Start SSE connection for task status and progress
@@ -326,7 +370,8 @@ export default {
       this.startSimulatedProgress();
       
       const API_BASE_URL = window.location.hostname === 'localhost' ? 'http://localhost:8000/api/v1' : '/api/v1';
-      this.sseSource = new EventSource(`${API_BASE_URL}/sse/${this.taskId}`);
+      const sseUrl = API_BASE_URL.endsWith('/api/v1') ? `${API_BASE_URL}/sse/${this.taskId}` : `${API_BASE_URL}/api/v1/sse/${this.taskId}`
+      this.sseSource = new EventSource(sseUrl);
       
       this.sseSource.onmessage = (event) => {
         try {
@@ -357,6 +402,12 @@ export default {
             this.taskProgress = 100;
             if (data.result_url) {
               this.resultUrl = data.result_url;
+              // Auto-download if setting is enabled
+              if (this.settings.autoDownload) {
+                this.$nextTick(() => {
+                  this.downloadResult();
+                });
+              }
             }
             logger.info('Task completed via SSE');
             this.cleanupSSE();
@@ -430,6 +481,12 @@ export default {
               this.taskProgress = 100; // Set final progress immediately
               if (taskStatus.result_url) {
                 this.resultUrl = taskStatus.result_url;
+                // Auto-download if setting is enabled
+                if (this.settings.autoDownload) {
+                  this.$nextTick(() => {
+                    this.downloadResult();
+                  });
+                }
               }
               logger.info('Task completed, showing result');
               this.stopSimulatedProgress(); // Stop simulated progress

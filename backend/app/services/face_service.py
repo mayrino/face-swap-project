@@ -13,7 +13,7 @@ from .video_service import extract_frames, reconstruct_video
 import threading
 
 
-def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None, db_session: Session = None) -> dict:
+def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None, db_session: Session = None, settings: dict = None) -> dict:
     """
     Synchronous face swap operation supporting both images and videos
     
@@ -22,11 +22,31 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
         target_url: URL to target image/video containing face to replace
         task_id: ID of the task for cancellation checking
         db_session: Database session
+        settings: Processing settings dict with keys:
+            - swap_intensity: int (0-100)
+            - quality: str ('low', 'medium', 'high')
+            - detection_threshold: float (0.1-0.9)
+            - gpu_acceleration: bool
+            - enable_face_enhancement: bool
+            - preserve_original_colors: bool
+            - timeout: int (seconds)
         
     Returns:
         Dictionary with result_url and optionally result_thumbnail_url
     """
+    # Default settings if not provided
+    if settings is None:
+        settings = {}
+    
+    swap_intensity = settings.get('swap_intensity', 80)
+    quality = settings.get('quality', 'medium')
+    detection_threshold = settings.get('detection_threshold', 0.5)
+    gpu_acceleration = settings.get('gpu_acceleration', True)
+    enable_face_enhancement = settings.get('enable_face_enhancement', True)
+    preserve_original_colors = settings.get('preserve_original_colors', False)
+    
     print(f"Processing face swap: {source_url} -> {target_url}")
+    print(f"Settings: intensity={swap_intensity}, quality={quality}, threshold={detection_threshold}, gpu={gpu_acceleration}")
     
     # Import here to avoid circular imports
     from ..routers.tasks import active_tasks, cancellation_lock
@@ -68,7 +88,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
             model_path = None
         
         check_cancellation()
-        face_swapper = FaceSwap(model_path=model_path)
+        face_swapper = FaceSwap(model_path=model_path, use_gpu=gpu_acceleration, detection_threshold=detection_threshold)
         check_cancellation()
         
         # Download source file from storage

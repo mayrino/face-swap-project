@@ -210,7 +210,8 @@ export default {
     connectSSE() {
       // Connect to SSE endpoint for real-time updates
       const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
-      this.eventSource = new EventSource(`${baseUrl}/sse/history`)
+      const sseUrl = baseUrl.endsWith('/api/v1') ? `${baseUrl}/sse/history` : `${baseUrl}/api/v1/sse/history`
+      this.eventSource = new EventSource(sseUrl)
       
       this.eventSource.onmessage = (event) => {
         try {

@@ -55,6 +55,14 @@ class Task(BaseModel):
 class TaskCreateRequest(BaseModel):
     source_url: str
     target_url: str
+    # Processing settings
+    swap_intensity: int = 80
+    quality: str = "medium"
+    detection_threshold: float = 0.5
+    gpu_acceleration: bool = True
+    enable_face_enhancement: bool = True
+    preserve_original_colors: bool = False
+    timeout: int = 300
 
 
 class TaskResponse(BaseModel):
