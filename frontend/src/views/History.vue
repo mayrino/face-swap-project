@@ -851,4 +851,202 @@ export default {
   padding: 10px 30px;
   font-size: 16px;
 }
+
+/* Responsive Design */
+@media screen and (max-width: 768px) {
+  .history {
+    padding: 15px;
+  }
+
+  .history h2 {
+    font-size: 1.5rem;
+  }
+
+  .history p {
+    font-size: 0.9rem;
+  }
+
+  .navigation {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px;
+  }
+
+  .nav-link {
+    padding: 8px 12px;
+    font-size: 0.9rem;
+  }
+
+  .filters {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .filters select {
+    width: 100%;
+  }
+
+  .date-range {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .date-range label {
+    min-width: 40px;
+  }
+
+  .date-range input[type="date"] {
+    flex: 1;
+    min-width: 120px;
+  }
+
+  .task-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 15px;
+    padding: 12px;
+  }
+
+  .task-info {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .task-thumbnails {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .thumbnail {
+    width: 50px;
+    height: 50px;
+  }
+
+  .arrow {
+    font-size: 16px;
+  }
+
+  .task-details {
+    width: 100%;
+  }
+
+  .task-details h4 {
+    font-size: 0.95rem;
+  }
+
+  .task-details p {
+    font-size: 12px;
+  }
+
+  .task-actions {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .view-result-btn,
+  .download-btn,
+  .retry-btn,
+  .execute-btn {
+    flex: 1;
+    min-width: 80px;
+    text-align: center;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+
+  .pagination {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .page-btn {
+    padding: 6px 10px;
+    font-size: 0.85rem;
+  }
+
+  .page-info {
+    width: 100%;
+    text-align: center;
+    order: -1;
+    padding: 5px 0;
+    font-size: 0.85rem;
+  }
+
+  .image-preview-modal {
+    max-width: 85vw;
+    max-height: 85vw;
+  }
+
+  .image-preview-modal img,
+  .image-preview-modal .preview-video {
+    max-height: 80vw;
+  }
+
+  .result-modal {
+    padding: 15px;
+    max-width: 95vw;
+    max-height: 95vh;
+  }
+
+  .result-media {
+    max-width: 90vw;
+    max-height: 60vh;
+  }
+
+  .close-btn {
+    top: 5px;
+    right: 10px;
+    font-size: 24px;
+  }
+}
+
+@media screen and (max-width: 480px) {
+  .history {
+    padding: 10px;
+  }
+
+  .history h2 {
+    font-size: 1.3rem;
+  }
+
+  .navigation {
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .nav-link {
+    text-align: center;
+    width: 100%;
+  }
+
+  .thumbnail {
+    width: 45px;
+    height: 45px;
+  }
+
+  .arrow {
+    font-size: 14px;
+  }
+
+  .task-actions {
+    flex-direction: column;
+  }
+
+  .view-result-btn,
+  .download-btn,
+  .retry-btn,
+  .execute-btn {
+    width: 100%;
+  }
+
+  .page-btn {
+    padding: 5px 8px;
+    font-size: 0.8rem;
+  }
+}
 </style>

@@ -919,4 +919,166 @@ export default {
   cursor: not-allowed;
   border: 1px solid #dee2e6;
 }
+
+/* Modal styles for progress display */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+}
+
+.modal-content {
+  background: white;
+  padding: 30px;
+  border-radius: 12px;
+  max-width: 500px;
+  width: 90%;
+  text-align: center;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+
+.modal-content h3 {
+  margin-top: 0;
+  margin-bottom: 20px;
+}
+
+/* Responsive Design */
+@media screen and (max-width: 768px) {
+  .home {
+    padding: 15px;
+  }
+
+  .home h2 {
+    font-size: 1.5rem;
+  }
+
+  .home p {
+    font-size: 0.9rem;
+  }
+
+  .navigation {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px;
+  }
+
+  .nav-link {
+    padding: 8px 12px;
+    font-size: 0.9rem;
+  }
+
+  .swap-container {
+    margin: 20px 0;
+  }
+
+  .three-column-grid {
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+
+  .file-column {
+    padding: 15px;
+    min-width: unset;
+  }
+
+  .file-column h3 {
+    font-size: 1rem;
+  }
+
+  .empty-result-placeholder,
+  .result-placeholder {
+    height: 150px;
+  }
+
+  .result-image img {
+    max-height: 200px;
+  }
+
+  .button-group {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .preview-btn,
+  .download-btn {
+    width: 100%;
+    padding: 12px 20px;
+  }
+
+  .action-section {
+    margin: 20px 0;
+  }
+
+  .swap-btn {
+    width: 100%;
+    padding: 14px 20px;
+    font-size: 1rem;
+  }
+
+  .modal-content {
+    padding: 20px;
+    margin: 15px;
+    width: calc(100% - 30px);
+  }
+
+  .notification {
+    max-width: 100%;
+  }
+}
+
+@media screen and (max-width: 480px) {
+  .home {
+    padding: 10px;
+  }
+
+  .home h2 {
+    font-size: 1.3rem;
+  }
+
+  .navigation {
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .nav-link {
+    text-align: center;
+    width: 100%;
+  }
+
+  .file-column {
+    padding: 12px;
+  }
+
+  .empty-result-placeholder,
+  .result-placeholder {
+    height: 120px;
+    font-size: 0.85rem;
+  }
+
+  .result-image img {
+    max-height: 150px;
+  }
+
+  .cancel-btn {
+    width: 100%;
+    margin-top: 10px;
+  }
+}
+
+@media screen and (min-width: 769px) and (max-width: 1024px) {
+  .three-column-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .file-column:last-child {
+    grid-column: span 2;
+  }
+}
 </style>

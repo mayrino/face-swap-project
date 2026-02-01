@@ -60,7 +60,7 @@ backend/models/
 Thumbs.db
 
 # Ignore build artifacts
-/dist/
+dist/
 /build/
 /target/
 /public/

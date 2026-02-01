@@ -588,4 +588,144 @@ export default {
 .cancel-btn:hover, .confirm-btn:hover {
   opacity: 0.9;
 }
+
+/* Responsive Design */
+@media screen and (max-width: 768px) {
+  .settings {
+    padding: 15px;
+  }
+
+  .settings h2 {
+    font-size: 1.5rem;
+  }
+
+  .settings p {
+    font-size: 0.9rem;
+  }
+
+  .navigation {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px;
+  }
+
+  .nav-link {
+    padding: 8px 12px;
+    font-size: 0.9rem;
+  }
+
+  .setting-group {
+    padding: 15px;
+  }
+
+  .setting-group h3 {
+    font-size: 1.1rem;
+  }
+
+  .setting-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .setting-item label {
+    text-align: left;
+    min-width: unset;
+    margin-right: 0;
+    width: 100%;
+  }
+
+  .setting-item input[type="range"] {
+    width: 100%;
+    min-width: unset;
+  }
+
+  .setting-item input[type="number"] {
+    width: 100%;
+  }
+
+  .setting-item select {
+    width: 100%;
+    min-width: unset;
+  }
+
+  .setting-item.checkbox {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .setting-item.checkbox input {
+    margin-right: 10px;
+  }
+
+  .setting-item.checkbox label {
+    width: auto;
+  }
+
+  .value {
+    margin-left: 0;
+    margin-top: 5px;
+  }
+
+  .action-buttons {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .reset-btn,
+  .save-btn {
+    width: 100%;
+    padding: 12px 20px;
+  }
+
+  .notification-area {
+    top: 10px;
+    right: 10px;
+    left: 10px;
+    max-width: unset;
+  }
+
+  .modal-content {
+    padding: 20px;
+    margin: 15px;
+    width: calc(100% - 30px);
+  }
+
+  .modal-buttons {
+    flex-direction: column-reverse;
+    gap: 8px;
+  }
+
+  .modal-buttons button {
+    width: 100%;
+  }
+}
+
+@media screen and (max-width: 480px) {
+  .settings {
+    padding: 10px;
+  }
+
+  .settings h2 {
+    font-size: 1.3rem;
+  }
+
+  .navigation {
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .nav-link {
+    text-align: center;
+    width: 100%;
+  }
+
+  .setting-group {
+    padding: 12px;
+  }
+
+  .setting-group h3 {
+    font-size: 1rem;
+  }
+}
 </style>
