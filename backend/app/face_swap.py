@@ -16,7 +16,9 @@ from .utils.face_utils import detect_faces_dlib, get_face_landmarks
 
 
 class FaceSwap:
-    def __init__(self, model_path: Optional[str] = None, use_gpu: bool = True, detection_threshold: float = 0.5):
+    def __init__(self, model_path: Optional[str] = None, use_gpu: bool = True, detection_threshold: float = 0.5,
+                 swap_intensity: int = 80, quality: str = 'medium', 
+                 enable_face_enhancement: bool = False, preserve_original_colors: bool = True):
         """
         Initialize face swap engine with advanced approach
         Will be extended for video support later
@@ -25,11 +27,26 @@ class FaceSwap:
             model_path: Optional path to face recognition model for better face matching
             use_gpu: Whether to use GPU acceleration if available
             detection_threshold: Face detection confidence threshold (0.1-0.9)
+            swap_intensity: Intensity of face swap blending (0-100, default 80)
+            quality: Output quality ('low', 'medium', 'high')
+            enable_face_enhancement: Whether to apply face enhancement post-processing
+            preserve_original_colors: Whether to preserve target face colors
         """
         self.simpler_swapper = SimplifiedFaceSwap()
         self.model_path = model_path
         self.use_gpu = use_gpu
         self.detection_threshold = detection_threshold
+        self.swap_intensity = swap_intensity
+        self.quality = quality
+        self.enable_face_enhancement = enable_face_enhancement
+        self.preserve_original_colors = preserve_original_colors
+        
+        # Quality settings mapping
+        self.quality_settings = {
+            'low': {'det_size': (320, 320), 'jpeg_quality': 70},
+            'medium': {'det_size': (640, 640), 'jpeg_quality': 85},
+            'high': {'det_size': (1024, 1024), 'jpeg_quality': 95}
+        }
         
         # Initialize face analysis components
         self.analyser = None
@@ -45,14 +62,18 @@ class FaceSwap:
                 models_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'models')
                 
                 # Initialize the swapper model directly from the provided path
-                # Choose providers based on GPU setting
+                # Choose providers and context ID based on GPU setting
+                ctx_id = -1  # Default to CPU
                 if use_gpu:
                     providers = ['CPUExecutionProvider']
                     if hasattr(rt, 'get_available_providers'):
                         available_providers = rt.get_available_providers()
                         if 'CUDAExecutionProvider' in available_providers:
                             providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
+                            ctx_id = 0
                             print("GPU acceleration enabled: Using CUDA")
+                        else:
+                            print("GPU acceleration requested but CUDAExecutionProvider not available. Falling back to CPU.")
                 else:
                     providers = ['CPUExecutionProvider']
                     print("GPU acceleration disabled: Using CPU only")
@@ -62,14 +83,17 @@ class FaceSwap:
                 # Initialize analyser separately, but check for local model first
                 buffalo_path = os.path.join(models_dir, "buffalo_l")
                 
+                # Get detection size based on quality setting
+                det_size = self.quality_settings.get(self.quality, self.quality_settings['medium'])['det_size']
+                
                 if os.path.exists(buffalo_path):
                     # Local buffalo_l model exists, use it
                     try:
                         # Initialize FaceAnalysis with the local models directory as root
                         # This prevents downloading to home directory
                         self.analyser = insightface.app.FaceAnalysis(name="buffalo_l", root=os.path.dirname(models_dir))
-                        self.analyser.prepare(ctx_id=0, det_size=(640, 640))
-                        print("Successfully loaded local buffalo_l model")
+                        self.analyser.prepare(ctx_id=ctx_id, det_size=det_size, det_thresh=self.detection_threshold)
+                        print(f"Successfully loaded local buffalo_l model with det_size={det_size}, det_thresh={self.detection_threshold}, ctx_id={ctx_id}")
                     except Exception as e:
                         print(f"Warning: Could not load face analyser from local directory: {e}")
                         # Don't initialize analyser to avoid automatic download
@@ -80,8 +104,8 @@ class FaceSwap:
                         # Initialize FaceAnalysis with the local models directory as root
                         # This will cause InsightFace to download the model to the local directory
                         self.analyser = insightface.app.FaceAnalysis(name="buffalo_l", root=os.path.dirname(models_dir))
-                        self.analyser.prepare(ctx_id=0, det_size=(640, 640))
-                        print("Successfully loaded buffalo_l model (downloaded to local directory if needed)")
+                        self.analyser.prepare(ctx_id=ctx_id, det_size=det_size, det_thresh=self.detection_threshold)
+                        print(f"Successfully loaded buffalo_l model with det_size={det_size}, det_thresh={self.detection_threshold}, ctx_id={ctx_id}")
                     except Exception as e:
                         print(f"Warning: Could not load/download face analyser: {e}")
                         self.analyser = None
@@ -132,6 +156,9 @@ class FaceSwap:
         Returns:
             Swapped image
         """
+        result = None
+        target_face_for_color = None
+        
         # If we have a loaded swapper model, use it for better results
         if self.swapper is not None:
             # If we also have an analyser (face detection model), use both
@@ -146,10 +173,19 @@ class FaceSwap:
                         source_face = source_faces[0]
                         target_face = target_faces[0]
                         
+                        # Store target face region for color preservation
+                        if self.preserve_original_colors:
+                            bbox = target_face.bbox.astype(int)
+                            x1, y1, x2, y2 = bbox
+                            target_face_for_color = target_image[max(0,y1):y2, max(0,x1):x2].copy()
+                        
                         # Perform the face swap using the loaded model
                         result = self.swapper.get(
                             target_image, target_face, source_face, paste_back=True
                         )
+                        
+                        # Apply post-processing based on settings
+                        result = self._apply_post_processing(result, target_image, target_face.bbox, target_face_for_color)
                         return result
                     else:
                         print("No faces detected by insightface, falling back to basic method")
@@ -311,3 +347,125 @@ class FaceSwap:
         result[ty:ty+th, tx:tx+tw] = blended_region
         
         return result
+    
+    def _apply_post_processing(self, result: np.ndarray, original_target: np.ndarray, 
+                               face_bbox: np.ndarray, original_face_region: Optional[np.ndarray] = None) -> np.ndarray:
+        """
+        Apply post-processing based on settings: swap_intensity, face_enhancement, color preservation
+        
+        Args:
+            result: The face-swapped image
+            original_target: The original target image before swap
+            face_bbox: Bounding box of the face [x1, y1, x2, y2]
+            original_face_region: Original face region for color preservation
+            
+        Returns:
+            Post-processed image
+        """
+        if result is None:
+            return result
+        
+        bbox = face_bbox.astype(int)
+        x1, y1, x2, y2 = bbox
+        h, w = result.shape[:2]
+        
+        # Clamp coordinates to image bounds
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(w, x2), min(h, y2)
+        
+        # Get the face region from result
+        swapped_face = result[y1:y2, x1:x2].copy()
+        
+        if swapped_face.size == 0:
+            return result
+        
+        # 1. Apply color preservation if enabled
+        if self.preserve_original_colors and original_face_region is not None:
+            swapped_face = self._preserve_colors(swapped_face, original_face_region)
+        
+        # 2. Apply face enhancement if enabled
+        if self.enable_face_enhancement:
+            swapped_face = self._enhance_face(swapped_face)
+        
+        # 3. Apply swap intensity (blend with original)
+        if self.swap_intensity < 100:
+            original_face = original_target[y1:y2, x1:x2]
+            if original_face.shape == swapped_face.shape:
+                alpha = self.swap_intensity / 100.0
+                swapped_face = cv2.addWeighted(swapped_face, alpha, original_face, 1 - alpha, 0)
+        
+        # Put the processed face back
+        result[y1:y2, x1:x2] = swapped_face
+        
+        return result
+    
+    def _preserve_colors(self, swapped_face: np.ndarray, original_face: np.ndarray) -> np.ndarray:
+        """
+        Preserve the color characteristics of the original face in the swapped result
+        Uses histogram matching to transfer color statistics
+        
+        Args:
+            swapped_face: The swapped face region
+            original_face: The original face region
+            
+        Returns:
+            Color-corrected face
+        """
+        try:
+            # Resize original face to match swapped face if needed
+            if original_face.shape[:2] != swapped_face.shape[:2]:
+                original_face = cv2.resize(original_face, (swapped_face.shape[1], swapped_face.shape[0]))
+            
+            # Convert to LAB color space for better color transfer
+            swapped_lab = cv2.cvtColor(swapped_face, cv2.COLOR_BGR2LAB).astype(np.float32)
+            original_lab = cv2.cvtColor(original_face, cv2.COLOR_BGR2LAB).astype(np.float32)
+            
+            # Calculate mean and std for each channel
+            for i in range(3):
+                swapped_mean, swapped_std = swapped_lab[:, :, i].mean(), swapped_lab[:, :, i].std()
+                original_mean, original_std = original_lab[:, :, i].mean(), original_lab[:, :, i].std()
+                
+                if swapped_std > 0:
+                    # Transfer color statistics
+                    swapped_lab[:, :, i] = (swapped_lab[:, :, i] - swapped_mean) * (original_std / swapped_std) + original_mean
+            
+            # Clip values to valid range
+            swapped_lab = np.clip(swapped_lab, 0, 255).astype(np.uint8)
+            
+            # Convert back to BGR
+            result = cv2.cvtColor(swapped_lab, cv2.COLOR_LAB2BGR)
+            return result
+        except Exception as e:
+            print(f"Color preservation failed: {e}")
+            return swapped_face
+    
+    def _enhance_face(self, face: np.ndarray) -> np.ndarray:
+        """
+        Enhance the face quality with sharpening and detail enhancement
+        
+        Args:
+            face: Face region to enhance
+            
+        Returns:
+            Enhanced face
+        """
+        try:
+            # Apply bilateral filter to smooth while preserving edges
+            smoothed = cv2.bilateralFilter(face, 5, 75, 75)
+            
+            # Create unsharp mask for sharpening
+            gaussian = cv2.GaussianBlur(smoothed, (0, 0), 2.0)
+            sharpened = cv2.addWeighted(smoothed, 1.5, gaussian, -0.5, 0)
+            
+            # Apply CLAHE (Contrast Limited Adaptive Histogram Equalization) for better contrast
+            lab = cv2.cvtColor(sharpened, cv2.COLOR_BGR2LAB)
+            clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+            lab[:, :, 0] = clahe.apply(lab[:, :, 0])
+            enhanced = cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+            
+            # Blend with original to avoid over-processing
+            result = cv2.addWeighted(enhanced, 0.7, face, 0.3, 0)
+            return result
+        except Exception as e:
+            print(f"Face enhancement failed: {e}")
+            return face

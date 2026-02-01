@@ -2,9 +2,12 @@ name: face-swap-env
 channels:
   - defaults
   - conda-forge
+  - nvidia
 dependencies:
   - python=3.10
   - pip
+  - cudatoolkit=11.8
+  - cudnn=8.9
   - pip:
     - fastapi==0.104.1
     - uvicorn[standard]==0.24.0
@@ -23,7 +26,7 @@ dependencies:
     - requests==2.31.0
     - aiofiles==23.2.1
     - insightface==0.7.3
-    - onnxruntime==1.16.3
+    - onnxruntime-gpu==1.17.1
     - torch==2.1.0
     - torchvision==0.16.0
     - psycopg2-binary==2.9.7

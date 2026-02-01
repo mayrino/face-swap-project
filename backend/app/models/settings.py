@@ -27,8 +27,8 @@ class UserSettingsDB(SQLAlchemyBase):
     gpu_acceleration = Column(Boolean, default=True)
     save_location = Column(String(20), default="local")
     language = Column(String(10), default="en")
-    enable_face_enhancement = Column(Boolean, default=True)
-    preserve_original_colors = Column(Boolean, default=False)
+    enable_face_enhancement = Column(Boolean, default=False)
+    preserve_original_colors = Column(Boolean, default=True)
     timeout = Column(Integer, default=300)
     created_at = Column(DateTime(timezone=True), default=get_china_time)
     updated_at = Column(DateTime(timezone=True), default=get_china_time, onupdate=get_china_time)
@@ -43,8 +43,8 @@ class UserSettingsRequest(BaseModel):
     gpuAcceleration: bool = True
     saveLocation: str = "local"
     language: str = "en"
-    enableFaceEnhancement: bool = True
-    preserveOriginalColors: bool = False
+    enableFaceEnhancement: bool = False
+    preserveOriginalColors: bool = True
     timeout: int = 300
 
 

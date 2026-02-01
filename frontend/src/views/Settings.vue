@@ -182,8 +182,8 @@ export default {
         gpuAcceleration: true,
         saveLocation: 'local',
         language: localStorage.getItem('language') || 'en',
-        enableFaceEnhancement: true,
-        preserveOriginalColors: false,
+        enableFaceEnhancement: false,
+        preserveOriginalColors: true,
         timeout: 300
       },
       notifications: [],
@@ -275,8 +275,8 @@ export default {
         gpuAcceleration: true,
         saveLocation: 'local',
         language: 'en',
-        enableFaceEnhancement: true,
-        preserveOriginalColors: false,
+        enableFaceEnhancement: false,
+        preserveOriginalColors: true,
         timeout: 300
       }
       this.$i18n.locale = 'en'

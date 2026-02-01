@@ -46,7 +46,7 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
     preserve_original_colors = settings.get('preserve_original_colors', False)
     
     print(f"Processing face swap: {source_url} -> {target_url}")
-    print(f"Settings: intensity={swap_intensity}, quality={quality}, threshold={detection_threshold}, gpu={gpu_acceleration}")
+    print(f"Settings: intensity={swap_intensity}, quality={quality}, threshold={detection_threshold}, gpu={gpu_acceleration}, enhancement={enable_face_enhancement}, preserve_colors={preserve_original_colors}")
     
     # Import here to avoid circular imports
     from ..routers.tasks import active_tasks, cancellation_lock
@@ -88,7 +88,15 @@ def process_face_swap_sync(source_url: str, target_url: str, task_id: str = None
             model_path = None
         
         check_cancellation()
-        face_swapper = FaceSwap(model_path=model_path, use_gpu=gpu_acceleration, detection_threshold=detection_threshold)
+        face_swapper = FaceSwap(
+            model_path=model_path, 
+            use_gpu=gpu_acceleration, 
+            detection_threshold=detection_threshold,
+            swap_intensity=swap_intensity,
+            quality=quality,
+            enable_face_enhancement=enable_face_enhancement,
+            preserve_original_colors=preserve_original_colors
+        )
         check_cancellation()
         
         # Download source file from storage
